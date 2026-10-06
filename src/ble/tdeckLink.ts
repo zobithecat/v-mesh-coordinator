@@ -12,6 +12,7 @@ export { parseTDeckStatus };
 export class TDeckLink implements MeshLink {
   readonly kind = 'tdeck' as const;
   readonly chatMaxBytes = LINE_MAX_BYTES;
+  readonly selfNodeId: string | null = null; // the gateway never pushes its own frames, so its id is not on this link
   private subs: Subscription[] = [];
   private closed = false;
   private engine: MeshEngine;

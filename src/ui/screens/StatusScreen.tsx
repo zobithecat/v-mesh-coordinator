@@ -151,6 +151,7 @@ export default function StatusScreen() {
                 <Text style={{ fontSize: 12, color: t.sub }}>
                   {connected ? '연결됨' : l?.state === 'reconnecting' ? '재연결 중…' : l?.state === 'connecting' ? '연결 중…' : d.autoConnect ? '대기 중' : '수동 연결 꺼짐'}
                   {l?.lastError ? ` · ${l.lastError}` : ''}
+                  {d.lastPos ? ` · 📍 ${connected ? '폰과 같은 위치' : `마지막 접속 ${new Date(d.lastPos.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`}` : ''}
                 </Text>
               </View>
               {connected

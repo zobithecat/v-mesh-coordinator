@@ -26,4 +26,6 @@ export interface MeshLink {
   readonly chatMaxBytes: number;
   /** Periodic housekeeping (frame idle expiry etc.). */
   tick(): void;
+  /** The node's own routing id if the link reveals it (pager `hello.id`); null when unknown (T-Deck). */
+  readonly selfNodeId: string | null;
 }

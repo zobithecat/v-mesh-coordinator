@@ -43,6 +43,7 @@ interface State {
   removeDevice: (id: string) => void;
   setDeviceAuto: (id: string, on: boolean) => void;
   touchDeviceConnected: (id: string) => void;
+  setDevicePos: (id: string, pos: { lat: number; lon: number }, selfNodeId?: string | null) => void;
   setLink: (id: string, p: Partial<LinkInfo>) => void;
   removeLink: (id: string) => void;
 
@@ -96,6 +97,19 @@ export const useStore = create<State>()(
         set((s) =>
           s.devices[id] ? { devices: { ...s.devices, [id]: { ...s.devices[id], lastConnectedAt: Date.now() } } } : {},
         ),
+      setDevicePos: (id, pos, selfNodeId) =>
+        set((s) => {
+          const d = s.devices[id];
+          if (!d) return {};
+          const fix = { lat: pos.lat, lon: pos.lon, at: Date.now() };
+          const devices = { ...s.devices, [id]: { ...d, lastPos: fix, selfNodeId: selfNodeId ?? d.selfNodeId ?? null } };
+          // the node that is physically next to the phone is also a mesh node: keep its pin with us
+          const nid = selfNodeId ?? d.selfNodeId;
+          const nodes = nid && s.nodes[nid] && s.nodes[nid].locSource !== 'beacon'
+            ? { ...s.nodes, [nid]: { ...s.nodes[nid], lat: fix.lat, lon: fix.lon, locSource: 'phone' as const, locAt: fix.at } }
+            : s.nodes;
+          return { devices, nodes };
+        }),
       setLink: (id, p) =>
         set((s) => {
           const prev = s.links[id] ?? { deviceId: id, kind: 'unknown', state: 'idle', name: '', lastError: null };

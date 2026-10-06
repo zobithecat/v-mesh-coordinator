@@ -11,7 +11,22 @@ import { deadman } from './deadman';
 let msgSeq = 0;
 const newId = (p: string) => `${p}-${Date.now()}-${++msgSeq}`;
 
-export function makeLinkEvents(deviceId: string, linkName: () => string): LinkEvents {
+const GATEWAY_POS_REFRESH_MS = 60_000;
+const lastGatewayFix = new Map<string, number>();
+/**
+ * A node that is talking to us over BLE is within ~10 m of the phone: its position IS the
+ * phone's position. Record it while connected; the last record after a disconnect is where
+ * the node was left (for the vehicle pager, the parking spot).
+ */
+export async function trackGatewayPosition(deviceId: string, selfNodeId: string | null, force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - (lastGatewayFix.get(deviceId) ?? 0) < GATEWAY_POS_REFRESH_MS) return;
+  lastGatewayFix.set(deviceId, now);
+  const pos = await positionForPin();
+  if (pos) useStore.getState().setDevicePos(deviceId, pos, selfNodeId);
+}
+
+export function makeLinkEvents(deviceId: string, linkName: () => string, selfNodeIdOf: () => string | null = () => null): LinkEvents {
   const S = () => useStore.getState();
 
   const pinNode = async (id: string) => {
@@ -75,6 +90,9 @@ export function makeLinkEvents(deviceId: string, linkName: () => string): LinkEv
     },
 
     txDone: () => S().markSent(deviceId),
-    statusChanged: () => { void deadman.linkAlive(deviceId, linkName()); },
+    statusChanged: () => {
+      void deadman.linkAlive(deviceId, linkName());
+      void trackGatewayPosition(deviceId, selfNodeIdOf());
+    },
   };
 }

@@ -1,5 +1,7 @@
 export type DeviceKind = 'tdeck' | 'vehicle' | 'unknown';
 
+export interface GeoFix { lat: number; lon: number; at: number }
+
 export interface KnownDevice {
   id: string; // BLE peripheral id (iOS UUID / Android MAC)
   name: string;
@@ -7,6 +9,10 @@ export interface KnownDevice {
   autoConnect: boolean;
   addedAt: number;
   lastConnectedAt: number | null;
+  /** Where the phone was the last time this node was within BLE range — i.e. where the node is. */
+  lastPos?: GeoFix | null;
+  /** The node's own routing id when the link tells us (vehicle pager `hello`); null for the T-Deck. */
+  selfNodeId?: string | null;
 }
 
 export type LinkState = 'idle' | 'connecting' | 'connected' | 'reconnecting';

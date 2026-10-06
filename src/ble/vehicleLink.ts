@@ -16,6 +16,7 @@ interface PendingNodes { n: number; list: any[] }
 export class VehicleLink implements MeshLink {
   readonly kind = 'vehicle' as const;
   readonly chatMaxBytes = MAX_MSG_BYTES;
+  get selfNodeId(): string | null { return this.hello?.id ?? null; }
   private subs: Subscription[] = [];
   private closed = false;
   private dec = new Utf8Stream();

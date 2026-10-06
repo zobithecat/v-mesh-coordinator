@@ -5,7 +5,7 @@ import { NUS_SVC, SCAN_SERVICES, TDECK_SVC, uuidEq } from './uuids';
 import { MeshLink } from './link';
 import { TDeckLink } from './tdeckLink';
 import { VehicleLink } from './vehicleLink';
-import { makeLinkEvents } from '../services/coordinator';
+import { makeLinkEvents, trackGatewayPosition } from '../services/coordinator';
 import { notify, setForegroundService } from '../services/notifications';
 import { deadman } from '../services/deadman';
 import { useStore } from '../store/useStore';
@@ -155,8 +155,10 @@ class ConnectionManager {
     let kind = kindFromServices(services.map((x) => x.uuid));
     if (kind === 'unknown') kind = kindFromName(name);
     if (kind === 'unknown') throw new Error('T-Deck 게이트웨이도 차량 페이저도 아닌 장치입니다');
-    const ev = makeLinkEvents(id, () => this.linkName(id));
+    let linkRef: MeshLink | null = null;
+    const ev = makeLinkEvents(id, () => this.linkName(id), () => linkRef?.selfNodeId ?? null);
     const link: MeshLink = kind === 'tdeck' ? new TDeckLink(id, ev) : new VehicleLink(id, ev);
+    linkRef = link;
     s.disconnectSub?.remove();
     s.disconnectSub = bleManager.onDeviceDisconnected(id, (err) => {
       s.disconnectSub?.remove(); s.disconnectSub = null;
@@ -187,6 +189,7 @@ class ConnectionManager {
     notify.link(label, true);
     void deadman.linkAlive(id, label);
     void deadman.nodesChanged();
+    void trackGatewayPosition(id, link.selfNodeId, true);
     void this.updateForeground();
   }
 

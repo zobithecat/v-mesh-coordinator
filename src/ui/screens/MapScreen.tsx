@@ -10,11 +10,14 @@ import { positionForPin } from '../../services/location';
 export default function MapScreen() {
   const t = useTheme();
   const nodes = useStore((s) => s.nodes);
+  const devices = useStore((s) => s.devices);
+  const links = useStore((s) => s.links);
   const setNodeLocation = useStore((s) => s.setNodeLocation);
   const mapRef = useRef<MapView>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(i); }, []);
   const pinned = useMemo(() => Object.values(nodes).filter((n) => n.lat !== null && n.lon !== null), [nodes]);
+  const gateways = useMemo(() => Object.values(devices).filter((d) => d.lastPos), [devices]);
   const unpinned = useMemo(() => Object.values(nodes).filter((n) => n.lat === null), [nodes]);
 
   const [me, setMe] = useState<{ lat: number; lon: number } | null>(null);
@@ -31,6 +34,7 @@ export default function MapScreen() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const coords = pinned.map((n) => ({ latitude: n.lat!, longitude: n.lon! }));
+    gateways.forEach((d) => coords.push({ latitude: d.lastPos!.lat, longitude: d.lastPos!.lon }));
     if (me) coords.push({ latitude: me.lat, longitude: me.lon });
     if (coords.length === 0) return;
     if (coords.length === 1) {
@@ -38,7 +42,7 @@ export default function MapScreen() {
     } else {
       map.fitToCoordinates(coords, { edgePadding: { top: 80, right: 60, bottom: 160, left: 60 }, animated: true });
     }
-  }, [pinned.length, me, mapReady]);
+  }, [pinned.length, gateways.length, me, mapReady]);
 
   const pinHere = async () => {
     const pos = await positionForPin();
@@ -58,7 +62,30 @@ export default function MapScreen() {
         userInterfaceStyle={t.dark ? 'dark' : 'light'}
         initialRegion={{ latitude: 37.5665, longitude: 126.978, latitudeDelta: 0.08, longitudeDelta: 0.08 }}
       >
+        {gateways.map((d) => {
+          const connected = links[d.id]?.state === 'connected';
+          const kind = d.kind === 'tdeck' ? 'T-Deck 게이트웨이' : d.kind === 'vehicle' ? '차량 페이저' : '장치';
+          return (
+            <Marker key={`gw-${d.id}`} coordinate={{ latitude: d.lastPos!.lat, longitude: d.lastPos!.lon }}
+              pinColor={connected ? 'purple' : 'orange'} zIndex={10}
+              title={`${d.name}${d.selfNodeId ? ` · ${d.selfNodeId}` : ''}`}
+              description={connected ? `${kind} · 연결 중 (폰과 같은 위치)` : `${kind} · 마지막 접속 ${ago(d.lastPos!.at, now)}`}>
+              <Callout tooltip={false}>
+                <View style={{ maxWidth: 240, padding: 4 }}>
+                  <Text style={{ fontWeight: '700' }}>{d.name}{d.selfNodeId ? ` · ${d.selfNodeId}` : ''}</Text>
+                  <Text style={{ fontSize: 12 }}>{kind}</Text>
+                  <Text style={{ fontSize: 12, color: '#666' }}>
+                    {connected ? 'BLE 연결 중 · 폰을 따라 1분마다 갱신' : `BLE 마지막 접속 ${ago(d.lastPos!.at, now)}`}
+                    {'\n'}{d.kind === 'vehicle' && !connected ? '= 차를 세워 둔 곳' : 'BLE 범위 ≈ 10 m, 노드는 여기 있습니다'}
+                  </Text>
+                </View>
+              </Callout>
+            </Marker>
+          );
+        })}
         {pinned.map((n) => {
+          // the gateway's own node is drawn by the gateway marker above
+          if (Object.values(devices).some((d) => d.selfNodeId === n.id && d.lastPos)) return null;
           const d = describeNode(n);
           const hot = d.tags.some((x) => x.hot);
           return (
@@ -80,9 +107,9 @@ export default function MapScreen() {
         })}
       </MapView>
       <View style={[s.panel, { backgroundColor: t.card, borderColor: t.line }]}>
-        <Text style={{ color: t.ink, fontWeight: '600' }}>핀 {pinned.length}개{unpinned.length ? ` · 위치 없는 노드 ${unpinned.length}개` : ''}</Text>
+        <Text style={{ color: t.ink, fontWeight: '600' }}>게이트웨이 {gateways.length} · 노드 핀 {pinned.length}개{unpinned.length ? ` · 위치 없는 노드 ${unpinned.length}개` : ''}</Text>
         <Text style={{ color: t.sub, fontSize: 12, marginTop: 2 }}>
-          새 노드는 처음 들린 순간의 폰 위치에 꽂힙니다. 라우터(!RB)는 자기 좌표를 비콘에 싣고, 그 값이 있으면 그걸 씁니다.
+          보라 = BLE로 붙어 있는 게이트웨이(폰과 같은 자리), 주황 = 마지막으로 BLE가 닿은 곳(페이저면 주차 위치). 초록/파랑 = 들린 노드의 수신 지점 / 라우터 자체 좌표.
         </Text>
         {unpinned.length ? <Btn label="위치 없는 노드를 현재 위치에 핀" ghost small style={{ marginTop: 8 }} onPress={pinHere} /> : null}
       </View>
