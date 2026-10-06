@@ -17,13 +17,28 @@ export default function MapScreen() {
   const pinned = useMemo(() => Object.values(nodes).filter((n) => n.lat !== null && n.lon !== null), [nodes]);
   const unpinned = useMemo(() => Object.values(nodes).filter((n) => n.lat === null), [nodes]);
 
+  const [me, setMe] = useState<{ lat: number; lon: number } | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+
+  // First load: find the phone, then frame it together with whatever pins exist.
   useEffect(() => {
-    if (pinned.length && mapRef.current) {
-      mapRef.current.fitToCoordinates(pinned.map((n) => ({ latitude: n.lat!, longitude: n.lon! })), {
-        edgePadding: { top: 80, right: 60, bottom: 160, left: 60 }, animated: true,
-      });
+    let alive = true;
+    positionForPin().then((pos) => { if (alive && pos) setMe(pos); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const coords = pinned.map((n) => ({ latitude: n.lat!, longitude: n.lon! }));
+    if (me) coords.push({ latitude: me.lat, longitude: me.lon });
+    if (coords.length === 0) return;
+    if (coords.length === 1) {
+      map.animateToRegion({ ...coords[0], latitudeDelta: 0.01, longitudeDelta: 0.01 }, 600);
+    } else {
+      map.fitToCoordinates(coords, { edgePadding: { top: 80, right: 60, bottom: 160, left: 60 }, animated: true });
     }
-  }, [pinned.length]);
+  }, [pinned.length, me, mapReady]);
 
   const pinHere = async () => {
     const pos = await positionForPin();
@@ -39,6 +54,7 @@ export default function MapScreen() {
         provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : PROVIDER_DEFAULT}
         showsUserLocation
         showsMyLocationButton
+        onMapReady={() => setMapReady(true)}
         userInterfaceStyle={t.dark ? 'dark' : 'light'}
         initialRegion={{ latitude: 37.5665, longitude: 126.978, latitudeDelta: 0.08, longitudeDelta: 0.08 }}
       >
