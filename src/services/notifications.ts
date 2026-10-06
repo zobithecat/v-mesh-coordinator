@@ -33,23 +33,28 @@ function diag(text: string, cls: 'sys' | 'err' = 'sys') {
 
 async function post(id: string, channel: string, title: string, body: string, opts: { important?: boolean; data?: Record<string, string> } = {}) {
   try {
+    // notifee validates with hasOwnProperty: a key that is PRESENT with an undefined value is
+    // rejected ("'…foregroundPresentationOptions.sound' expected a boolean value") — and that
+    // threw on every non-important notification, silently, until 2026-10-06. Never pass
+    // undefined-valued keys; build the optional parts conditionally.
+    const important = !!opts.important;
     await notifee.displayNotification({
       id,
       title,
       body,
-      data: opts.data,
+      ...(opts.data ? { data: opts.data } : {}),
       android: {
         channelId: channel,
         smallIcon: 'ic_launcher',
         pressAction: { id: 'default' },
-        importance: opts.important ? AndroidImportance.HIGH : undefined,
+        ...(important ? { importance: AndroidImportance.HIGH } : {}),
         timestamp: Date.now(),
         showTimestamp: true,
       },
       ios: {
         sound: 'default',
-        interruptionLevel: opts.important ? 'timeSensitive' : 'active',
-        foregroundPresentationOptions: { banner: true, sound: opts.important, badge: false, list: true },
+        interruptionLevel: important ? 'timeSensitive' : 'active',
+        foregroundPresentationOptions: { banner: true, sound: important, badge: false, list: true },
       },
     });
     diag(`표시: ${title} (${AppStateRef.current})`);

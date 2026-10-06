@@ -32,7 +32,7 @@ async function schedule(id: string, channel: string, at: number, title: string, 
   await notifee.createTriggerNotification(
     {
       id, title, body,
-      android: { channelId: channel, smallIcon: 'ic_launcher', pressAction: { id: 'default' }, importance: important ? AndroidImportance.HIGH : undefined },
+      android: { channelId: channel, smallIcon: 'ic_launcher', pressAction: { id: 'default' }, ...(important ? { importance: AndroidImportance.HIGH } : {}) },
       ios: { sound: 'default', interruptionLevel: 'active' },
     },
     trigger,
