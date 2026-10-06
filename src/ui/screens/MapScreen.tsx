@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import MapView, { Callout, Marker, PROVIDER_DEFAULT, PROVIDER_GOOGLE } from 'react-native-maps';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import MapView, { Callout, Marker, MapMarker, PROVIDER_DEFAULT, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useStore } from '../../store/useStore';
 import { Btn } from '../components/Base';
 import { ago, useTheme } from '../theme';
@@ -14,6 +14,9 @@ export default function MapScreen() {
   const links = useStore((s) => s.links);
   const setNodeLocation = useStore((s) => s.setNodeLocation);
   const mapRef = useRef<MapView>(null);
+  const markerRefs = useRef<Record<string, MapMarker | null>>({});
+  const [listOpen, setListOpen] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(i); }, []);
   const pinned = useMemo(() => Object.values(nodes).filter((n) => n.lat !== null && n.lon !== null), [nodes]);
@@ -44,6 +47,39 @@ export default function MapScreen() {
     }
   }, [pinned.length, gateways.length, me, mapReady]);
 
+  // One row per thing on the map. Several nodes heard from the same spot share one coordinate,
+  // so tapping a marker picks whichever is on top — the list is how you reach the others.
+  type Row = { key: string; title: string; sub: string; color: string; lat: number; lon: number };
+  const rows: Row[] = useMemo(() => {
+    const out: Row[] = [];
+    for (const d of gateways) {
+      const connected = links[d.id]?.state === 'connected';
+      out.push({
+        key: `gw-${d.id}`, title: `${d.name}${d.selfNodeId ? ` · ${d.selfNodeId}` : ''}`,
+        sub: connected ? '게이트웨이 · 연결 중' : `게이트웨이 · 마지막 접속 ${ago(d.lastPos!.at, now)}`,
+        color: connected ? '#8e44ad' : '#e67e22', lat: d.lastPos!.lat, lon: d.lastPos!.lon,
+      });
+    }
+    const covered = new Set(gateways.filter((d) => d.selfNodeId).map((d) => d.selfNodeId!));
+    for (const n of [...pinned].sort((a, b) => b.lastSeen - a.lastSeen)) {
+      if (covered.has(n.id)) continue;
+      const d = describeNode(n);
+      const hot = d.tags.some((x) => x.hot);
+      out.push({
+        key: n.id, title: `${nodeTitle(n)} · ${n.id}`,
+        sub: `${ago(n.lastSeen, now)} · ${n.lastType}${n.online ? '' : ' · 끊김'}${d.tags.length ? ' · ' + d.tags.map((x) => x.text).join(' ') : ''}`,
+        color: !n.online ? '#888' : hot ? '#c0392b' : n.locSource === 'beacon' ? '#2980b9' : '#27ae60', lat: n.lat!, lon: n.lon!,
+      });
+    }
+    return out;
+  }, [gateways, pinned, links, now]);
+
+  const focus = (r: Row) => {
+    setSelected(r.key);
+    mapRef.current?.animateToRegion({ latitude: r.lat, longitude: r.lon, latitudeDelta: 0.004, longitudeDelta: 0.004 }, 400);
+    setTimeout(() => markerRefs.current[r.key]?.showCallout(), 450);
+  };
+
   const pinHere = async () => {
     const pos = await positionForPin();
     if (!pos) return;
@@ -66,8 +102,10 @@ export default function MapScreen() {
           const connected = links[d.id]?.state === 'connected';
           const kind = d.kind === 'tdeck' ? 'T-Deck 게이트웨이' : d.kind === 'vehicle' ? '차량 페이저' : '장치';
           return (
-            <Marker key={`gw-${d.id}`} coordinate={{ latitude: d.lastPos!.lat, longitude: d.lastPos!.lon }}
-              pinColor={connected ? 'purple' : 'orange'} zIndex={10}
+            <Marker key={`gw-${d.id}`} ref={(r) => { markerRefs.current[`gw-${d.id}`] = r; }}
+              coordinate={{ latitude: d.lastPos!.lat, longitude: d.lastPos!.lon }}
+              pinColor={connected ? 'purple' : 'orange'} zIndex={selected === `gw-${d.id}` ? 100 : 10}
+              onPress={() => setSelected(`gw-${d.id}`)}
               title={`${d.name}${d.selfNodeId ? ` · ${d.selfNodeId}` : ''}`}
               description={connected ? `${kind} · 연결 중 (폰과 같은 위치)` : `${kind} · 마지막 접속 ${ago(d.lastPos!.at, now)}`}>
               <Callout tooltip={false}>
@@ -89,7 +127,9 @@ export default function MapScreen() {
           const d = describeNode(n);
           const hot = d.tags.some((x) => x.hot);
           return (
-            <Marker key={n.id} coordinate={{ latitude: n.lat!, longitude: n.lon! }}
+            <Marker key={n.id} ref={(r) => { markerRefs.current[n.id] = r; }}
+              coordinate={{ latitude: n.lat!, longitude: n.lon! }} zIndex={selected === n.id ? 100 : 1}
+              onPress={() => setSelected(n.id)}
               pinColor={!n.online ? 'gray' : hot ? 'red' : n.locSource === 'beacon' ? 'blue' : 'green'}
               title={`${nodeTitle(n)} · ${n.id}`} description={`${ago(n.lastSeen, now)} · ${n.lastType}${n.online ? '' : ' · 끊김'}`}>
               <Callout tooltip={false}>
@@ -107,10 +147,30 @@ export default function MapScreen() {
         })}
       </MapView>
       <View style={[s.panel, { backgroundColor: t.card, borderColor: t.line }]}>
-        <Text style={{ color: t.ink, fontWeight: '600' }}>게이트웨이 {gateways.length} · 노드 핀 {pinned.length}개{unpinned.length ? ` · 위치 없는 노드 ${unpinned.length}개` : ''}</Text>
-        <Text style={{ color: t.sub, fontSize: 12, marginTop: 2 }}>
-          보라 = BLE로 붙어 있는 게이트웨이(폰과 같은 자리), 주황 = 마지막으로 BLE가 닿은 곳(페이저면 주차 위치). 초록/파랑 = 들린 노드의 수신 지점 / 라우터 자체 좌표.
-        </Text>
+        <Pressable onPress={() => setListOpen((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ color: t.ink, fontWeight: '600', flex: 1 }}>
+            게이트웨이 {gateways.length} · 노드 핀 {pinned.length}개{unpinned.length ? ` · 위치 없음 ${unpinned.length}` : ''}
+          </Text>
+          <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>{listOpen ? '목록 접기 ▾' : '목록 펼치기 ▸'}</Text>
+        </Pressable>
+        {listOpen ? (
+          <ScrollView style={{ maxHeight: 190, marginTop: 6 }} keyboardShouldPersistTaps="handled">
+            {rows.length === 0 ? <Text style={{ color: t.sub, fontSize: 12, paddingVertical: 8 }}>아직 지도에 올릴 것이 없습니다.</Text> : null}
+            {rows.map((r) => (
+              <Pressable key={r.key} onPress={() => focus(r)}
+                style={[s.row, { borderTopColor: t.line, backgroundColor: selected === r.key ? (t.dark ? '#2a2d29' : '#f3f1ec') : 'transparent' }]}>
+                <View style={[s.dot, { backgroundColor: r.color }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.ink, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>{r.title}</Text>
+                  <Text style={{ color: t.sub, fontSize: 11 }} numberOfLines={1}>{r.sub}</Text>
+                </View>
+                <Text style={{ color: t.sub, fontSize: 12 }}>›</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : (
+          <Text style={{ color: t.sub, fontSize: 11, marginTop: 2 }}>보라 연결 중 게이트웨이 · 주황 마지막 접속 · 초록 수신 지점 · 파랑 라우터 좌표 · 회색 끊김</Text>
+        )}
         {unpinned.length ? <Btn label="위치 없는 노드를 현재 위치에 핀" ghost small style={{ marginTop: 8 }} onPress={pinHere} /> : null}
       </View>
     </View>
@@ -119,4 +179,6 @@ export default function MapScreen() {
 
 const s = StyleSheet.create({
   panel: { position: 'absolute', left: 12, right: 12, bottom: 12, borderRadius: 12, borderWidth: 1, padding: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7, paddingHorizontal: 4, borderTopWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
 });
