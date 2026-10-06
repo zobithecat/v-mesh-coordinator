@@ -21,7 +21,8 @@ export default function ConsoleScreen() {
   // Export what is on screen (same filter) as plain text through the OS share sheet — on iOS the
   // sheet's first row is "복사", so this needs no native clipboard module and no rebuild.
   const exportLog = async () => {
-    const stamp = (t: number) => new Date(t).toISOString().replace('T', ' ').slice(0, 23);
+    const stamp = (t: number) => { const d = new Date(t); const p = (n: number, w = 2) => String(n).padStart(w, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`; };
     const head = `V-Mesh console · ${new Date().toLocaleString('ko-KR')} · ${Platform.OS} · ${shown.length} lines\n`;
     const body = shown.map((l) => `${stamp(l.at)} [${l.cls}] ${l.via === 'app' ? '' : l.via.slice(0, 8) + ' '}${l.text}`).join('\n');
     try { await Share.share({ message: head + body, title: 'V-Mesh console' }); } catch { /* user dismissed */ }

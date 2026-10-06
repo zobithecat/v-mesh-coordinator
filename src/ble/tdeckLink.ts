@@ -13,6 +13,7 @@ export class TDeckLink implements MeshLink {
   readonly kind = 'tdeck' as const;
   readonly chatMaxBytes = LINE_MAX_BYTES;
   private subs: Subscription[] = [];
+  private closed = false;
   private engine: MeshEngine;
   private note: { meta: string; parts: Uint8Array[]; total: number } | null = null;
   private noteCount = 0;
@@ -36,7 +37,7 @@ export class TDeckLink implements MeshLink {
     // RX lines — the mesh verbatim, one envelope per notification
     this.subs.push(
       bleManager.monitorCharacteristicForDevice(id, TDECK_SVC, TDECK_RX, (err, ch) => {
-        if (err) { this.ev.log('err', `RX 구독 오류: ${err.message}`); return; }
+        if (err) { if (!this.closed) this.ev.log('err', `RX 구독 오류: ${err.message}`); return; }
         if (!ch?.value) return;
         const text = b64ToUtf8(ch.value);
         this.ev.statusChanged(); // any line = the link is alive (dead-man alarm pushed out)
@@ -74,6 +75,7 @@ export class TDeckLink implements MeshLink {
   }
 
   close(): void {
+    this.closed = true;
     this.subs.forEach((s) => s.remove());
     this.subs = [];
   }

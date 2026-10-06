@@ -17,6 +17,7 @@ export class VehicleLink implements MeshLink {
   readonly kind = 'vehicle' as const;
   readonly chatMaxBytes = MAX_MSG_BYTES;
   private subs: Subscription[] = [];
+  private closed = false;
   private dec = new Utf8Stream();
   private lineBuf = '';
   private writing: Promise<void> = Promise.resolve();
@@ -32,7 +33,7 @@ export class VehicleLink implements MeshLink {
     this.dec = new Utf8Stream();
     this.subs.push(
       bleManager.monitorCharacteristicForDevice(this.deviceId, NUS_SVC, NUS_TX, (err, ch) => {
-        if (err) { this.ev.log('err', `NUS 구독 오류: ${err.message}`); return; }
+        if (err) { if (!this.closed) this.ev.log('err', `NUS 구독 오류: ${err.message}`); return; }
         if (!ch?.value) return;
         this.lineBuf += this.dec.decode(b64ToBytes(ch.value));
         let nl: number;
@@ -49,6 +50,7 @@ export class VehicleLink implements MeshLink {
   }
 
   close(): void {
+    this.closed = true;
     this.subs.forEach((s) => s.remove());
     this.subs = [];
   }
