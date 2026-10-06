@@ -14,7 +14,7 @@ import DevicesScreen from './src/ui/screens/DevicesScreen';
 import ConsoleScreen from './src/ui/screens/ConsoleScreen';
 import { useStore } from './src/store/useStore';
 import { useTheme } from './src/ui/theme';
-import { initNotifications } from './src/services/notifications';
+import { initNotifications, AppStateRef } from './src/services/notifications';
 import { connections } from './src/ble/connection';
 import { startWatchdog, checkLostNodes } from './src/services/watchdog';
 import { scheduleBackgroundTask } from './src/services/background';
@@ -52,7 +52,13 @@ function useBootstrap() {
     })();
     // the 20 s L2 idle timer and the 5-min liveness check need a tick even in silence
     const fast = setInterval(() => connections.tick(), 5000);
-    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') checkLostNodes(); });
+    AppStateRef.current = AppState.currentState;
+    const sub = AppState.addEventListener('change', (st) => {
+      AppStateRef.current = st;
+      console.log(`[app] state → ${st}`);
+      useStore.getState().log({ via: 'app', cls: 'sys', text: `[app] ${st}`, hidden: true });
+      if (st === 'active') checkLostNodes();
+    });
     return () => { alive = false; clearInterval(fast); sub.remove(); };
   }, []);
 }

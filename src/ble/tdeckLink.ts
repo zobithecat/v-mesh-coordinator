@@ -39,6 +39,7 @@ export class TDeckLink implements MeshLink {
         if (err) { this.ev.log('err', `RX 구독 오류: ${err.message}`); return; }
         if (!ch?.value) return;
         const text = b64ToUtf8(ch.value);
+        this.ev.statusChanged(); // any line = the link is alive (dead-man alarm pushed out)
         if (text.startsWith('N ')) { this.onNoteMeta(text); return; }
         this.engine.feed(text);
       }),

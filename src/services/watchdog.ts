@@ -1,5 +1,6 @@
 import { useStore } from '../store/useStore';
 import { notify } from './notifications';
+import { deadman } from './deadman';
 
 /**
  * Node liveness: HB is every 60 s (PROTOCOL §5), so N minutes of silence from a node we had
@@ -21,6 +22,7 @@ export function checkLostNodes(now = Date.now()): string[] {
       lost.push(n.id);
     }
   }
+  if (lost.length) void deadman.nodesChanged();
   return lost;
 }
 

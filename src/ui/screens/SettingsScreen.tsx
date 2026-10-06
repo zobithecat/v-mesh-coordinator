@@ -5,6 +5,7 @@ import { useStore } from '../../store/useStore';
 import { Btn, Card } from '../components/Base';
 import { useTheme } from '../theme';
 import { Settings } from '../../store/types';
+import { runBackgroundSelfTest } from '../../services/notifications';
 
 function Row({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
   const t = useTheme();
@@ -44,6 +45,12 @@ export default function SettingsScreen() {
             <Btn key={m} label={`${m}분`} small ghost={s.lostAfterMin !== m} onPress={() => set({ lostAfterMin: m })} />
           ))}
         </View>
+      </Card>
+      <Card title="백그라운드 진단">
+        <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18, marginBottom: 8 }}>
+          누르고 바로 홈으로 나가세요. 15초 뒤 ① (JS 타이머), 25초 뒤 ② (OS 예약)이 옵니다. iOS는 BLE 데이터가 올 때만 앱을 깨우므로, 장치가 조용하면 ①은 안 오는 것이 정상입니다. 그래서 연결 끊김·노드 무음 알림은 OS에 미리 예약해 두는 방식(데드맨)으로 보냅니다. 둘 다 안 오면 알림 권한 문제입니다.
+        </Text>
+        <Btn label="백그라운드 알림 테스트" onPress={() => void runBackgroundSelfTest()} />
       </Card>
       <Card title="지도">
         <Row label="새 노드를 현재 위치에 핀" hint="발견 순간의 폰 위치. 라우터 비콘 좌표가 있으면 그걸 우선" value={s.pinNewNodes} onChange={toggle('pinNewNodes')} />

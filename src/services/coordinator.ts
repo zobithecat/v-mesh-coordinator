@@ -6,6 +6,7 @@ import { positionForPin } from './location';
 import { parseAL, parseRB } from '../protocol/l1';
 import { splitSenderPrefix } from '../protocol/mesh';
 import { AlertItem, ChatMessage } from '../store/types';
+import { deadman } from './deadman';
 
 let msgSeq = 0;
 const newId = (p: string) => `${p}-${Date.now()}-${++msgSeq}`;
@@ -23,6 +24,7 @@ export function makeLinkEvents(deviceId: string, linkName: () => string): LinkEv
     log: (cls, text, hidden = false) => S().log({ via: deviceId, cls, text, hidden }),
 
     nodeTouch: (id, p) => {
+      void deadman.linkAlive(deviceId, linkName());
       const at = p.ageS ? Date.now() - p.ageS * 1000 : Date.now();
       const { isNew, cameBack, stale } = S().upsertNode({
         id, via: deviceId, at, name: p.name, lastType: p.lastType, infoType: p.infoType, info: p.info,
@@ -37,6 +39,7 @@ export function makeLinkEvents(deviceId: string, linkName: () => string): LinkEv
       } else if (cameBack) {
         notify.nodeBack(node);
       }
+      void deadman.nodesChanged();
       // a router beacon carries its own position — the one case we pin something other than ourselves
       if (p.infoType === 'RB' && p.info) {
         const rb = parseRB(p.info);
@@ -72,6 +75,6 @@ export function makeLinkEvents(deviceId: string, linkName: () => string): LinkEv
     },
 
     txDone: () => S().markSent(deviceId),
-    statusChanged: () => {},
+    statusChanged: () => { void deadman.linkAlive(deviceId, linkName()); },
   };
 }

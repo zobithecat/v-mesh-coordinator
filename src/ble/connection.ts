@@ -7,6 +7,7 @@ import { TDeckLink } from './tdeckLink';
 import { VehicleLink } from './vehicleLink';
 import { makeLinkEvents } from '../services/coordinator';
 import { notify, setForegroundService } from '../services/notifications';
+import { deadman } from '../services/deadman';
 import { useStore } from '../store/useStore';
 import { DeviceKind } from '../store/types';
 
@@ -96,6 +97,7 @@ class ConnectionManager {
     if (s.retryTimer) { clearTimeout(s.retryTimer); s.retryTimer = null; }
     s.link?.close(); s.link = null;
     s.disconnectSub?.remove(); s.disconnectSub = null;
+    void deadman.linkDown(id);
     try { await bleManager.cancelDeviceConnection(id); } catch { /* not connected */ }
     if (remove) { this.S().removeDevice(id); this.slots.delete(id); }
     else { this.S().setLink(id, { state: 'idle' }); this.S().setDeviceAuto(id, false); }
@@ -162,7 +164,9 @@ class ConnectionManager {
       const st = this.S();
       st.log({ via: id, cls: 'sys', text: `연결 끊김${err ? ': ' + err.message : ''}`, hidden: false });
       st.setLink(id, { state: s.wanted ? 'reconnecting' : 'idle', lastError: err?.message ?? null });
-      notify.link(this.linkName(id), false);
+      // we are awake for this event: post the real notification and drop the OS alarm for it
+      void deadman.linkDown(id).then(() => notify.link(this.linkName(id), false));
+      if (this.connectedLinks().length === 0) void deadman.nodesSilence();
       void this.updateForeground();
       if (s.wanted) this.scheduleRetry(id, 1500);
     });
@@ -181,6 +185,8 @@ class ConnectionManager {
       st.log({ via: id, cls: 'err', text: `구독 실패: ${e?.message ?? e}`, hidden: false });
     }
     notify.link(label, true);
+    void deadman.linkAlive(id, label);
+    void deadman.nodesChanged();
     void this.updateForeground();
   }
 

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import notifee, {
-  AndroidForegroundServiceType, AndroidImportance, AndroidVisibility, AuthorizationStatus,
+  AndroidForegroundServiceType, AndroidImportance, AndroidVisibility, AuthorizationStatus, TimestampTrigger, TriggerType,
 } from '@notifee/react-native';
 import { MeshNode, AlertItem } from '../store/types';
 import { useStore } from '../store/useStore';
@@ -21,7 +21,14 @@ export async function initNotifications(): Promise<boolean> {
   }
   const s = await notifee.requestPermission({ alert: true, sound: true, badge: true, criticalAlert: false });
   ready = s.authorizationStatus >= AuthorizationStatus.AUTHORIZED;
+  diag(`알림 권한: ${AuthorizationStatus[s.authorizationStatus] ?? s.authorizationStatus}`, ready ? 'sys' : 'err');
   return ready;
+}
+
+/** Diagnostics go to the in-app console AND the native log (visible in Metro / idevicesyslog). */
+function diag(text: string, cls: 'sys' | 'err' = 'sys') {
+  console.log(`[notify] ${text}`);
+  try { useStore.getState().log({ via: 'app', cls, text: `[notify] ${text}`, hidden: false }); } catch { /* store not ready */ }
 }
 
 async function post(id: string, channel: string, title: string, body: string, opts: { important?: boolean; data?: Record<string, string> } = {}) {
@@ -45,9 +52,36 @@ async function post(id: string, channel: string, title: string, body: string, op
         foregroundPresentationOptions: { banner: true, sound: opts.important, badge: false, list: true },
       },
     });
-  } catch (e) {
-    // notifications are best effort; never let them break the BLE path
+    diag(`표시: ${title} (${AppStateRef.current})`);
+  } catch (e: any) {
+    // notifications are best effort; never let them break the BLE path — but say so
+    diag(`표시 실패: ${title} — ${e?.message ?? e}`, 'err');
   }
+}
+
+export const AppStateRef = { current: 'unknown' as string };
+
+/**
+ * Background self-test. Two notifications: one from a JS timer (proves the JS runtime is
+ * still executing while the app is backgrounded) and one scheduled by the OS (proves the
+ * notification permission / channel itself). Put the app in the background right after
+ * pressing the button; which of the two arrives tells which layer is broken.
+ */
+export async function runBackgroundSelfTest(): Promise<void> {
+  const t0 = Date.now();
+  diag('자가 진단 시작 — 지금 앱을 백그라운드로 보내세요 (JS 타이머 15 s, OS 예약 25 s)');
+  setTimeout(() => {
+    void post(`selftest-js-${t0}`, CH.link, 'V-Mesh 자가 진단 ①', `JS 타이머 15 s 뒤 — JS가 백그라운드에서 돌고 있습니다 (${AppStateRef.current})`);
+  }, 15_000);
+  try {
+    const trigger: TimestampTrigger = { type: TriggerType.TIMESTAMP, timestamp: t0 + 25_000 };
+    await notifee.createTriggerNotification(
+      { id: `selftest-os-${t0}`, title: 'V-Mesh 자가 진단 ②', body: 'OS 예약 25 s 뒤 — 알림 권한·채널은 정상입니다',
+        android: { channelId: CH.link, smallIcon: 'ic_launcher', pressAction: { id: 'default' } }, ios: { sound: 'default' } },
+      trigger,
+    );
+    diag('OS 예약 알림 등록됨');
+  } catch (e: any) { diag(`OS 예약 알림 등록 실패: ${e?.message ?? e}`, 'err'); }
 }
 
 const nodeLabel = (n: MeshNode) => (n.name ? `${n.name} (${n.id})` : n.id);
@@ -61,6 +95,7 @@ export const notify = {
   },
   nodeLost(n: MeshNode, minutes: number) {
     if (!useStore.getState().settings.notifyNodeLost) return;
+    void notifee.cancelTriggerNotification('dead-nodes').catch(() => {});
     void post(`node-lost-${n.id}`, CH.nodes, `노드 연결 끊김: ${nodeLabel(n)}`,
       `${minutes}분간 heartbeat/프레임 없음 · 마지막 ${new Date(n.lastSeen).toLocaleTimeString('ko-KR')}`);
   },
