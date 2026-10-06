@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "V-Mesh",
+    "slug": "v-mesh-coordinator",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "vmesh",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "kr.co.vendit.vmesh",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "새로 발견한 LoRa 노드를 지도에 표시하기 위해 현재 위치를 사용합니다.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "백그라운드에서 발견한 LoRa 노드의 위치를 지도에 기록하기 위해 사용합니다.",
+        "UIBackgroundModes": ["bluetooth-central", "fetch", "processing"],
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "kr.co.vendit.vmesh",
+      "adaptiveIcon": {
+        "backgroundColor": "#0b1220",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.VIBRATE",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "REPLACE_WITH_GOOGLE_MAPS_ANDROID_KEY"
+        }
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": true,
+          "modes": ["central"],
+          "bluetoothAlwaysPermission": "T-Deck / 차량 페이저와 BLE로 연결해 LoRa 메시 상태를 백그라운드에서도 받습니다."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "새로 발견한 LoRa 노드를 지도에 표시하기 위해 현재 위치를 사용합니다.",
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": { "minSdkVersion": 26, "compileSdkVersion": 36, "targetSdkVersion": 36 },
+          "ios": { "deploymentTarget": "17.0" }
+        }
+      ],
+      "expo-background-task",
+      "./plugins/withNotifeeForegroundService"
+    ]
+  }
+}

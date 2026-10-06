@@ -1,0 +1,172 @@
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { useStore, activeAlerts } from '../../store/useStore';
+import { LinkInfo } from '../../store/types';
+import { Banner, Btn, Card, Dot, Empty, KV, Pill } from '../components/Base';
+import { dur, fmt, useTheme } from '../theme';
+import { connections } from '../../ble/connection';
+import { battPct } from '../../protocol/l1';
+
+function useNow(ms = 1000) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
+}
+
+function TDeckCard({ l }: { l: LinkInfo }) {
+  const t = useTheme();
+  const st = l.tdeck;
+  return (
+    <Card title="T-Deck 게이트웨이">
+      <KV rows={[
+        ['마지막 RSSI / SNR', st ? `${st.rssi ?? '—'} dBm · ${fmt(st.snr)} dB` : '—'],
+        ['홈 라우터', st?.home ?? '—'],
+        ['TX 큐', st?.txq],
+        ['수신 OK / 손상 / 노이즈', st ? `${st.ok ?? '—'} / ${st.bad ?? '—'} / ${st.noise ?? '—'}` : '—'],
+        ['MTU', st?.mtu],
+        ['음성 노트', l.noteCount ? `${l.noteCount}개 수신` : '—'],
+      ]} />
+      {st ? <Text style={{ color: t.sub, fontSize: 11, marginTop: 8, fontFamily: t.mono }}>{st.raw}</Text> : null}
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+        <Btn label="시계 다시 전송" ghost small onPress={() => connections.link(l.deviceId)?.command('SYNC_CLOCK')} />
+      </View>
+    </Card>
+  );
+}
+
+function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
+  const t = useTheme();
+  const v = l.vehicle;
+  const s = v?.status ?? null;
+  const h = v?.hello ?? null;
+  const [name, setName] = useState(h?.name ?? '');
+  useEffect(() => { if (h?.name !== undefined) setName(h.name); }, [h?.name]);
+  const drift = s ? (now - s.at) / 1000 : 0;
+  const pct = s?.vbat != null ? (s.bpct ?? battPct(s.vbat)) : null;
+  return (
+    <>
+      {s?.hot ? <Banner kind="hot" text={`실내 ${fmt(s.temp)}°C — LiPo 과열 위험 (${h?.warn_c ?? 60}°C 이상). 배터리를 차에서 꺼내세요.`} /> : null}
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 26, fontWeight: '700', color: t.ink }}>{s ? (s.parked ? '주차 중' : '주행 중') : '—'}</Text>
+            <Text style={{ color: t.sub, fontSize: 13 }}>
+              {!s ? '상태 수신 대기 중' : s.parked
+                ? (s.awake == null ? 'LiPo 배터리로 동작 · 상태 비콘 송신 중'
+                  : `LiPo 동작 · ${dur(Math.max(0, s.awake - drift))} 뒤 딥슬립 (연결 중엔 안 잠)`)
+                : '차량 전원(USB 호스트) 감지됨 · 비콘 쉬는 중'}
+            </Text>
+          </View>
+          <Pill text={s ? (s.parked ? 'P' : 'D') : '—'} color={s?.parked ? t.accent : undefined} />
+        </View>
+      </Card>
+      <Card title={`실내 환경${s ? (s.sensor === 'none' ? ' · 센서 없음' : ' · ' + s.sensor) : ''}`}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {[['온도 °C', fmt(s?.temp), !!s?.hot], ['습도 %', fmt(s?.hum, 0), false], ['기압 hPa', fmt(s?.hpa, 0), false]].map(([k, v, hot], i) => (
+            <View key={i} style={[st.metric, { backgroundColor: t.bg }]}>
+              <Text style={{ fontSize: 21, fontWeight: '700', color: hot ? t.bad : t.ink, fontVariant: ['tabular-nums'] }}>{v as string}</Text>
+              <Text style={{ fontSize: 11, color: t.sub }}>{k as string}</Text>
+            </View>
+          ))}
+        </View>
+      </Card>
+      <Card title="배터리 (LiPo)">
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Text style={{ fontSize: 30, fontWeight: '700', color: t.ink, minWidth: 84 }}>{pct === null ? '—' : `${pct}%`}</Text>
+          <View style={{ flex: 1 }}>
+            <View style={{ height: 12, borderRadius: 6, backgroundColor: t.line, overflow: 'hidden', marginBottom: 5 }}>
+              <View style={{ width: `${pct ?? 0}%`, height: '100%', backgroundColor: pct !== null && pct <= 15 ? t.bad : pct !== null && pct <= 35 ? t.warn : t.good }} />
+            </View>
+            <Text style={{ fontSize: 13, color: t.sub }}>
+              {s?.vbat == null ? '측정 불가 — BAT+ 분압 배선 필요'
+                : `${(s.vbat / 1000).toFixed(2)} V · ${s.parked ? (s.blow ? '배터리 부족' : '방전 중') : 'USB 전원 · 충전 중 (표시값은 실제보다 높음)'}`}
+            </Text>
+          </View>
+        </View>
+      </Card>
+      <Card title="상태 비콘 (!CAR)">
+        <KV rows={[
+          ['송신 횟수', s ? `${s.bcn_n}회` : '—'],
+          ['다음 비콘', s ? (s.bcn_in === null ? (s.parked ? '—' : '꺼짐 (주행 중)') : dur(s.bcn_in - drift)) : '—'],
+        ]} />
+        <Text style={{ fontFamily: t.mono, fontSize: 12, color: t.sub, backgroundColor: t.bg, padding: 8, borderRadius: 8, marginVertical: 8 }}>
+          {v?.lastBeacon ? v.lastBeacon.replace(/\t/g, '  ⇥  ') : '아직 송신한 비콘이 없습니다'}
+        </Text>
+        <Btn label="지금 비콘 보내기" ghost small onPress={() => connections.link(l.deviceId)?.command('BCN')} />
+      </Card>
+      <Card title="LoRa 링크">
+        <KV rows={[
+          ['메시', s ? (s.radio ? `SX1262 응답 없음 (${s.radio})` : s.link ? '수신 중' : '3분 넘게 조용함') : '—', s?.radio ? t.bad : undefined],
+          ['들리는 노드', s ? `${s.nodes}개` : '—'],
+          ['마지막 수신 RSSI', s?.rssi == null ? '—' : `${s.rssi} dBm`],
+          ['수신 / 중복 / 손상', s ? `${s.rx} / ${s.dup} / ${s.bad}` : '—'],
+          ['송신 / LBT 양보', s ? `${s.tx} / ${s.lbt}` : '—'],
+          ['가동 시간', s ? dur(s.up + drift) : '—'],
+          ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}` : '—'],
+        ]} />
+      </Card>
+      <Card title="표시 이름">
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="CAR01" placeholderTextColor={t.sub}
+            style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: t.line }]} />
+          <Btn label="저장" ghost onPress={() => { const v2 = name.trim(); if (v2) connections.link(l.deviceId)?.command('ID ' + v2); }} />
+        </View>
+      </Card>
+    </>
+  );
+}
+
+export default function StatusScreen() {
+  const t = useTheme();
+  const nav = useNavigation<any>();
+  const now = useNow();
+  const links = useStore((s) => s.links);
+  const devices = useStore((s) => s.devices);
+  const alerts = useStore((s) => s.alerts);
+  const clearAlert = useStore((s) => s.clearAlert);
+  const live = activeAlerts(alerts, now);
+  const list = Object.values(devices);
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      {live.map((a) => (
+        <Banner key={a.id} kind="alert" onPress={() => clearAlert(a.id)}
+          text={`${a.mtype === 'T' ? '[훈련] ' : ''}재난경보 (${a.from}) · 심각도 ${a.sev} — ${a.text}`} />
+      ))}
+      {list.length === 0 ? (
+        <Card>
+          <Empty text={'연결된 장치가 없습니다.\nT-Deck 게이트웨이 또는 차량 페이저를 추가하면 백그라운드에서도 자동 연결됩니다.'} />
+          <Btn label="장치 찾기" onPress={() => nav.navigate('더보기', { screen: 'Devices' })} />
+        </Card>
+      ) : null}
+      {list.map((d) => {
+        const l = links[d.id];
+        const connected = l?.state === 'connected';
+        return (
+          <View key={d.id}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+              <Dot on={connected} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 17, fontWeight: '600', color: t.ink }}>{l?.name || d.name}</Text>
+                <Text style={{ fontSize: 12, color: t.sub }}>
+                  {connected ? '연결됨' : l?.state === 'reconnecting' ? '재연결 중…' : l?.state === 'connecting' ? '연결 중…' : d.autoConnect ? '대기 중' : '수동 연결 꺼짐'}
+                  {l?.lastError ? ` · ${l.lastError}` : ''}
+                </Text>
+              </View>
+              {connected
+                ? <Btn label="끊기" ghost small onPress={() => connections.forget(d.id, false)} />
+                : <Btn label="연결" small onPress={() => connections.want(d.id)} />}
+            </View>
+            {connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
+            {connected && l?.kind === 'vehicle' ? <VehicleCard l={l} now={now} /> : null}
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+const st = StyleSheet.create({
+  metric: { flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+  input: { flex: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15 },
+});

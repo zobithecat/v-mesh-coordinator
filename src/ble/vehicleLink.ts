@@ -1,0 +1,165 @@
+import { Subscription } from 'react-native-ble-plx';
+import { bleManager } from './manager';
+import { NUS_RX, NUS_SVC, NUS_TX } from './uuids';
+import { b64ToBytes, bytesToB64, utf8Encode, Utf8Stream } from './codec';
+import { LinkEvents, MeshLink } from './link';
+import { useStore } from '../store/useStore';
+import { VehicleHello, VehicleStatus } from '../store/types';
+import { hopsFor } from '../protocol/envelope';
+import { utf8Truncate } from '../protocol/mesh';
+
+const MAX_MSG_BYTES = 480;
+const WRITE_CHUNK = 100;
+
+interface PendingNodes { n: number; list: any[] }
+
+export class VehicleLink implements MeshLink {
+  readonly kind = 'vehicle' as const;
+  readonly chatMaxBytes = MAX_MSG_BYTES;
+  private subs: Subscription[] = [];
+  private dec = new Utf8Stream();
+  private lineBuf = '';
+  private writing: Promise<void> = Promise.resolve();
+  private pendingNodes: PendingNodes | null = null;
+  private hello: VehicleHello | null = null;
+  private beaconCount = 0;
+  private lastBeacon: string | null = null;
+
+  constructor(readonly deviceId: string, private ev: LinkEvents) {}
+
+  async open(): Promise<void> {
+    this.lineBuf = '';
+    this.dec = new Utf8Stream();
+    this.subs.push(
+      bleManager.monitorCharacteristicForDevice(this.deviceId, NUS_SVC, NUS_TX, (err, ch) => {
+        if (err) { this.ev.log('err', `NUS 구독 오류: ${err.message}`); return; }
+        if (!ch?.value) return;
+        this.lineBuf += this.dec.decode(b64ToBytes(ch.value));
+        let nl: number;
+        while ((nl = this.lineBuf.indexOf('\n')) >= 0) {
+          const line = this.lineBuf.slice(0, nl);
+          this.lineBuf = this.lineBuf.slice(nl + 1);
+          if (!line) continue;
+          try { this.handle(JSON.parse(line), line); } catch (e) { this.ev.log('err', `bad line: ${line}`); }
+        }
+      }),
+    );
+    // Subscribing is enough: the pager's onSubscribe sets just_ready and the main loop replays
+    // hello/status/nodes/history. (A GET here would replay everything twice.)
+  }
+
+  close(): void {
+    this.subs.forEach((s) => s.remove());
+    this.subs = [];
+  }
+
+  tick(): void {}
+
+  async sendChat(text: string): Promise<void> {
+    let t = text.trim().replace(/\n/g, ' ');
+    if (!t) return;
+    t = utf8Truncate(t, MAX_MSG_BYTES);
+    await this.send('MSG ' + t);
+  }
+
+  async command(cmd: string): Promise<void> {
+    await this.send(cmd);
+  }
+
+  /** Long commands go out as several ≤100 B writes; the pager accumulates until '\n'. Serialized. */
+  private send(cmd: string): Promise<void> {
+    const bytes = utf8Encode(cmd + '\n');
+    const p = this.writing.then(async () => {
+      for (let i = 0; i < bytes.length; i += WRITE_CHUNK) {
+        const part = bytes.slice(i, i + WRITE_CHUNK);
+        await bleManager.writeCharacteristicWithResponseForDevice(this.deviceId, NUS_SVC, NUS_RX, bytesToB64(part));
+      }
+    });
+    this.writing = p.catch((e) => { this.ev.log('err', `쓰기 실패: ${e?.message ?? e}`); });
+    return p;
+  }
+
+  private setVehicle(p: Partial<{ hello: VehicleHello | null; status: VehicleStatus | null }>) {
+    const st = useStore.getState();
+    const prev = st.links[this.deviceId]?.vehicle ?? { hello: null, status: null, lastBeacon: null, beaconCount: 0 };
+    st.setLink(this.deviceId, {
+      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount },
+    });
+    this.ev.statusChanged();
+  }
+
+  private handle(m: any, raw: string) {
+    switch (m.t) {
+      case 'hello':
+        this.hello = m as VehicleHello;
+        this.ev.log('json', raw, true);
+        useStore.getState().setLink(this.deviceId, { name: `${m.name || '차량 페이저'} · ${m.id}` });
+        this.setVehicle({ hello: this.hello });
+        // the pager itself is a mesh node too
+        this.ev.nodeTouch(m.id, { name: m.name || '', lastType: 'HELLO', hops: 0 });
+        break;
+      case 'st':
+        this.setVehicle({ status: { ...(m as VehicleStatus), at: Date.now() } });
+        // the pager never hears its own frames, so its liveness is the BLE status cadence itself
+        if (this.hello) this.ev.nodeTouch(this.hello.id, { lastType: 'BLE', hops: 0, framesDelta: 0 });
+        break;
+      case 'nodes':
+        this.pendingNodes = { n: m.n, list: [] };
+        if (m.n === 0) this.commitNodes();
+        break;
+      case 'node':
+        if (!this.pendingNodes) break;
+        this.pendingNodes.list.push(m);
+        if (this.pendingNodes.list.length >= this.pendingNodes.n) this.commitNodes();
+        break;
+      case 'msg': {
+        const ageS: number = m.age ?? 0;
+        if (m.dir === 'tx') {
+          // our own history on reconnect — shown once as a sent bubble if it is not already there
+          if (ageS > 0) this.ev.log('sys', `(기록) 보낸 메시지: ${m.text}`, true);
+          break;
+        }
+        this.ev.message(m.text, {
+          src: m.from, rssi: m.rssi ?? null, snr: m.snr ?? null, ttl: m.ttl ?? 3,
+          hops: typeof m.hops === 'number' ? m.hops : hopsFor('TEXT', m.ttl ?? 3), partial: !!m.partial, ageS,
+        });
+        break;
+      }
+      case 'al':
+        this.ev.l1('AL', m.args, {
+          src: m.from, rssi: m.rssi ?? null, snr: m.snr ?? null, ttl: m.ttl ?? 3,
+          hops: typeof m.hops === 'number' ? m.hops : -1, ageS: m.age ?? 0,
+        });
+        break;
+      case 'txdone':
+        this.ev.txDone();
+        break;
+      case 'bcn':
+        this.lastBeacon = m.line;
+        this.beaconCount = m.n ?? this.beaconCount;
+        this.ev.log('L1', `(송신 비콘) ${m.line}`, true);
+        this.setVehicle({});
+        break;
+      case 'pong':
+        this.ev.log('sys', `Range PING #${m.seq}에 응답함 (${m.n}회째)`);
+        break;
+      case 'err':
+        this.ev.log('err', `페이저: ${m.s}`);
+        break;
+      default:
+        this.ev.log('json', raw, true);
+    }
+  }
+
+  private commitNodes() {
+    const list = this.pendingNodes?.list ?? [];
+    this.pendingNodes = null;
+    for (const n of list) {
+      this.ev.nodeTouch(n.id, {
+        name: n.name || undefined, lastType: n.last, infoType: n.it || undefined, info: n.info ?? '',
+        rssi: n.rssi ?? null, snr: n.snr ?? null, peerRssi: n.prssi ?? null, hops: n.hops ?? -1,
+        framesAbs: n.frames, ageS: n.age ?? 0,
+      });
+    }
+  }
+}

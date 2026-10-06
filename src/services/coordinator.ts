@@ -1,0 +1,77 @@
+// Glue between a link's events and the store / notifications / map. One coordinator per link.
+import { LinkEvents } from '../ble/link';
+import { useStore } from '../store/useStore';
+import { notify } from './notifications';
+import { positionForPin } from './location';
+import { parseAL, parseRB } from '../protocol/l1';
+import { splitSenderPrefix } from '../protocol/mesh';
+import { AlertItem, ChatMessage } from '../store/types';
+
+let msgSeq = 0;
+const newId = (p: string) => `${p}-${Date.now()}-${++msgSeq}`;
+
+export function makeLinkEvents(deviceId: string, linkName: () => string): LinkEvents {
+  const S = () => useStore.getState();
+
+  const pinNode = async (id: string) => {
+    if (!S().settings.pinNewNodes) return;
+    const pos = await positionForPin();
+    if (pos) S().setNodeLocation(id, pos.lat, pos.lon, 'phone');
+  };
+
+  return {
+    log: (cls, text, hidden = false) => S().log({ via: deviceId, cls, text, hidden }),
+
+    nodeTouch: (id, p) => {
+      const at = p.ageS ? Date.now() - p.ageS * 1000 : Date.now();
+      const { isNew, cameBack, stale } = S().upsertNode({
+        id, via: deviceId, at, name: p.name, lastType: p.lastType, infoType: p.infoType, info: p.info,
+        rssi: p.rssi, snr: p.snr, peerRssi: p.peerRssi, hops: p.hops, framesAbs: p.framesAbs,
+        framesDelta: p.framesDelta, firstSeenHint: p.ageS ? at : undefined,
+      });
+      const node = S().nodes[id];
+      if (!node) return;
+      if (isNew) {
+        notify.newNode(node, linkName());
+        if (!stale) void pinNode(id); // an old table row was not heard *here*
+      } else if (cameBack) {
+        notify.nodeBack(node);
+      }
+      // a router beacon carries its own position — the one case we pin something other than ourselves
+      if (p.infoType === 'RB' && p.info) {
+        const rb = parseRB(p.info);
+        if (rb.lat !== null && rb.lon !== null) S().setNodeLocation(id, rb.lat, rb.lon, 'beacon');
+      }
+    },
+
+    message: (text, info) => {
+      const { name, body } = splitSenderPrefix(text);
+      const at = info.ageS ? Date.now() - info.ageS * 1000 : Date.now();
+      const m: ChatMessage = {
+        id: newId('rx'), dir: 'rx', from: info.src, fromName: name, text: body, rssi: info.rssi, snr: info.snr,
+        hops: info.hops, at, partial: info.partial, pending: false, via: deviceId,
+      };
+      // history replayed by the pager on reconnect: keep it, but don't re-notify
+      const dup = S().messages.some((x) => x.dir === 'rx' && x.from === m.from && x.text === m.text && Math.abs(x.at - m.at) < 90_000);
+      if (dup) return;
+      S().addMessage(m);
+      if (!info.ageS) notify.chat(name ? `${name} (${info.src})` : info.src, body);
+    },
+
+    l1: (type, args, info) => {
+      if (type !== 'AL') return;
+      const al = parseAL(args);
+      const at = info.ageS ? Date.now() - info.ageS * 1000 : Date.now();
+      const a: AlertItem = {
+        id: al.alertId || newId('al'), from: info.src, mtype: al.mtype, sev: al.sev, area: al.area, expMin: al.expMin,
+        ref: al.ref, text: al.text, at, via: deviceId, cleared: false,
+      };
+      const known = S().alerts.find((x) => x.id === a.id && x.mtype === a.mtype);
+      S().addAlert(a);
+      if (!known && !info.ageS) notify.alert(a);
+    },
+
+    txDone: () => S().markSent(deviceId),
+    statusChanged: () => {},
+  };
+}

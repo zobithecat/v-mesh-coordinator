@@ -1,0 +1,162 @@
+export type DeviceKind = 'tdeck' | 'vehicle' | 'unknown';
+
+export interface KnownDevice {
+  id: string; // BLE peripheral id (iOS UUID / Android MAC)
+  name: string;
+  kind: DeviceKind;
+  autoConnect: boolean;
+  addedAt: number;
+  lastConnectedAt: number | null;
+}
+
+export type LinkState = 'idle' | 'connecting' | 'connected' | 'reconnecting';
+
+export interface TDeckStatus {
+  raw: string;
+  rssi: number | null;
+  snr: number | null;
+  home: string | null;
+  txq: number | null;
+  ok: number | null;
+  bad: number | null;
+  noise: number | null;
+  mtu: number | null;
+  at: number;
+}
+
+/** Vehicle pager `st` JSON, verbatim fields. */
+export interface VehicleStatus {
+  parked: boolean;
+  sensor: string;
+  temp: number | null;
+  hum: number | null;
+  hpa: number | null;
+  hot: boolean;
+  vbat: number | null;
+  bpct: number | null;
+  blow: boolean;
+  up: number;
+  awake: number | null;
+  nodes: number;
+  link: boolean;
+  radio: number;
+  rssi: number | null;
+  rx: number;
+  dup: number;
+  bad: number;
+  tx: number;
+  lbt: number;
+  bcn_n: number;
+  bcn_in: number | null;
+  at: number; // phone epoch ms when received
+}
+
+export interface VehicleHello {
+  id: string;
+  name: string;
+  fw: string;
+  proto: string;
+  freq: number;
+  sf: number;
+  dbm: number;
+  bcn_s: number;
+  warn_c: number;
+  sleep_s: number;
+}
+
+export interface LinkInfo {
+  deviceId: string;
+  kind: DeviceKind;
+  state: LinkState;
+  name: string;
+  lastError: string | null;
+  tdeck?: TDeckStatus;
+  vehicle?: { hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number };
+  noteCount?: number;
+}
+
+export interface MeshNode {
+  id: string; // 3-char routing id
+  name: string; // display id from HB ('' if unknown)
+  lastType: string;
+  infoType: string; // RB/RS/CAR/FS/CS or ''
+  info: string; // raw args of the last status L1
+  rssi: number | null; // last DIRECT frame RSSI (vehicle path only — gateway path has none)
+  snr: number | null;
+  peerRssi: number | null;
+  hops: number; // -1 unknown
+  firstSeen: number; // epoch ms
+  lastSeen: number; // epoch ms
+  frames: number;
+  via: string; // deviceId of the link that heard it last
+  online: boolean;
+  lostNotifiedAt: number | null;
+  lat: number | null;
+  lon: number | null;
+  locSource: 'phone' | 'beacon' | null;
+  locAt: number | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  dir: 'rx' | 'tx';
+  from: string; // routing id or 'me'
+  fromName: string | null;
+  text: string;
+  rssi: number | null;
+  snr: number | null;
+  hops: number;
+  at: number;
+  partial: boolean;
+  pending: boolean;
+  via: string;
+}
+
+export interface AlertItem {
+  id: string; // alertId or synthetic
+  from: string;
+  mtype: 'A' | 'U' | 'C' | 'T';
+  sev: number;
+  area: string;
+  expMin: number | null;
+  ref: string;
+  text: string;
+  at: number;
+  via: string;
+  cleared: boolean;
+}
+
+export interface ConsoleLine {
+  id: number;
+  at: number;
+  via: string;
+  cls: 'L0' | 'L1' | 'L2' | 'bare' | 'sys' | 'err' | 'me' | 'json' | 'corrupt' | 'dup';
+  text: string;
+  hidden: boolean; // beacon-class, hidden unless "show beacons"
+}
+
+export interface Settings {
+  notifyNewNode: boolean;
+  notifyNodeLost: boolean;
+  notifyAlert: boolean;
+  notifyChat: boolean;
+  notifyLink: boolean;
+  lostAfterMin: number;
+  showBeacons: boolean;
+  rawConsole: boolean;
+  pinNewNodes: boolean;
+  keepAwakeInForeground: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  notifyNewNode: true,
+  notifyNodeLost: true,
+  notifyAlert: true,
+  notifyChat: true,
+  notifyLink: true,
+  lostAfterMin: 5,
+  showBeacons: false,
+  rawConsole: false,
+  pinNewNodes: true,
+  keepAwakeInForeground: false,
+};
