@@ -7,8 +7,14 @@ import { registerBackgroundTask } from './src/services/background';
 // held in the background. It resolves only when stopForegroundService() is called.
 notifee.registerForegroundService(() => new Promise<void>(() => {}));
 
-// Notification taps / dismissals while the app is killed. Nothing to do yet beyond
-// consuming the event so notifee doesn't warn.
+// Notification events. BOTH handlers must exist: notifee emits a core event to JS for every
+// delivery / press / dismissal, and in a debug build RCTEventEmitter *asserts* (SIGABRT) when
+// an event is sent with no JS listener registered. The app crashed exactly this way the moment
+// notifications started reaching the notification center (2026-10-06 16:18, crash report
+// VMesh-2026-10-06-161811.ips: NotifeeApiModule sendNotifeeCoreEvent → RCTEventEmitter assert).
+notifee.onForegroundEvent(({ type, detail }) => {
+  if (type === EventType.PRESS) console.log(`[notify] pressed: ${detail.notification?.id ?? '?'}`);
+});
 notifee.onBackgroundEvent(async ({ type }) => {
   if (type === EventType.PRESS || type === EventType.DISMISSED) return;
 });
