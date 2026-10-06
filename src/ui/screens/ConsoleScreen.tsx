@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { FlatList, Switch, Text, View } from 'react-native';
+import { FlatList, Platform, Share, Switch, Text, View } from 'react-native';
 import { useStore } from '../../store/useStore';
 import { Btn } from '../components/Base';
 import { useTheme } from '../theme';
@@ -17,6 +17,15 @@ export default function ConsoleScreen() {
 
   const color = (c: ConsoleLine['cls']) =>
     c === 'err' ? t.warn : c === 'me' ? '#a78bfa' : c === 'sys' ? t.sub : c === 'L1' ? t.accent : c === 'corrupt' || c === 'dup' ? t.bad : c === 'json' ? t.sub : t.ink;
+
+  // Export what is on screen (same filter) as plain text through the OS share sheet — on iOS the
+  // sheet's first row is "복사", so this needs no native clipboard module and no rebuild.
+  const exportLog = async () => {
+    const stamp = (t: number) => new Date(t).toISOString().replace('T', ' ').slice(0, 23);
+    const head = `V-Mesh console · ${new Date().toLocaleString('ko-KR')} · ${Platform.OS} · ${shown.length} lines\n`;
+    const body = shown.map((l) => `${stamp(l.at)} [${l.cls}] ${l.via === 'app' ? '' : l.via.slice(0, 8) + ' '}${l.text}`).join('\n');
+    try { await Share.share({ message: head + body, title: 'V-Mesh console' }); } catch { /* user dismissed */ }
+  };
 
   const render = (l: ConsoleLine) => {
     let body = l.text;
@@ -47,6 +56,7 @@ export default function ConsoleScreen() {
           <Text style={{ color: t.sub, fontSize: 12 }}>원문</Text>
         </View>
         <View style={{ flex: 1 }} />
+        <Btn label="복사·공유" small onPress={() => void exportLog()} disabled={shown.length === 0} />
         <Btn label="지우기" ghost small onPress={clear} />
       </View>
     </View>
