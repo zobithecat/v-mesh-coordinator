@@ -44,3 +44,4 @@ yarn-error.*
 
 # OMC session state
 .omc/
+/.build-ios-release

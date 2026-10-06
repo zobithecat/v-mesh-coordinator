@@ -68,6 +68,23 @@ npx expo run:android                   # 또는 cd android && ./gradlew assemble
 ```
 
 - iOS 번들 id `kr.co.vendit.vmesh`, Android 패키지 동일. 서명 팀은 Xcode에서 지정.
+
+### iOS 릴리즈 빌드 (standalone, Metro 없이)
+
+JS 번들을 앱 안에 넣은 Release 구성. 개발 런처·Fast Refresh·디버그 단정(assert)이 전부 빠지므로
+평소 쓰는 앱은 이걸로 설치한다. Apple Development 인증서(무료 계정)로도 되지만 7일마다 재서명이 필요하고,
+유료 계정이면 TestFlight/Ad Hoc으로 배포한다.
+
+```bash
+xcodebuild -workspace ios/VMesh.xcworkspace -scheme VMesh -configuration Release -sdk iphoneos \
+  -destination 'generic/platform=iOS' -derivedDataPath .build-ios-release \
+  DEVELOPMENT_TEAM=<TEAM_ID> -allowProvisioningUpdates build
+xcrun devicectl device install app --device <UDID> .build-ios-release/Build/Products/Release-iphoneos/VMesh.app
+xcrun devicectl device process launch --device <UDID> kr.co.vendit.vmesh
+```
+
+`xcrun devicectl list devices`로 UDID, `security find-identity -v -p codesigning`으로 팀 id를 확인한다.
+Android는 `cd android && ./gradlew assembleRelease` (서명 키스토어 필요).
 - Android 지도는 Google Maps 키가 필요: `app.json` → `android.config.googleMaps.apiKey`. iOS는 Apple Maps라 키 불필요.
 - Java 17+ (이 Mac은 zulu-21), Android SDK 36.
 
