@@ -89,6 +89,19 @@ export function parseAir(args: string): AirBeacon | null {
   };
 }
 
+// ---- !POS  (v1.24) ----
+// !POS\t<id>\t<lat>\t<lon>\t<acc_m>\t<src>\t<age_s>\t<floor>
+export interface PosReport { id: string; lat: number | null; lon: number | null; accM: number | null; src: string; ageS: number | null; floor: string }
+export function parsePos(args: string): PosReport | null {
+  const f = splitTabs(args, 7);
+  if (f.length < 3) return null;
+  const lat = num(f[1]); const lon = num(f[2]);
+  return {
+    id: f[0], lat: lat !== null && Math.abs(lat) <= 90 ? lat : null, lon: lon !== null && Math.abs(lon) <= 180 ? lon : null,
+    accM: num(f[3]), src: f[4] ?? '-', ageS: num(f[5]), floor: f[6] ?? '-',
+  };
+}
+
 // ---- !RB  (v1.11) ----
 export interface RouterBeacon {
   caps: string;
@@ -175,7 +188,7 @@ export function battPct(mv: number): number {
 }
 
 /** Status-bearing L1 types whose args are worth keeping on the node row. */
-export const INFO_TYPES = new Set(['RB', 'RS', 'CAR', 'FS', 'CS', 'AIR']);
+export const INFO_TYPES = new Set(['RB', 'RS', 'CAR', 'FS', 'CS', 'AIR', 'POS']);
 
 /** Periodic beacon-class frames the console hides by default. */
 export const BEACON_TYPES = new Set(['RS', 'RB', 'CS']);

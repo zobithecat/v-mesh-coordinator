@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { MeshNode } from '../../store/types';
 import { ROLE, ago, fmt, useTheme } from '../theme';
 import { Tag } from './Base';
-import { battPct, parseAir, parseCar, parseFS, parseRB, parseRS, splitTabs } from '../../protocol/l1';
+import { battPct, parseAir, parseCar, parseFS, parsePos, parseRB, parseRS, splitTabs } from '../../protocol/l1';
 
 export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: boolean; accent?: boolean }>; text: string } {
   const tags: Array<{ text: string; hot?: boolean; accent?: boolean }> = [];
@@ -31,6 +31,17 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
       if (a.ratio !== null) bits.push(`ratio ${a.ratio}`);
       if (a.mv !== null) bits.push(`${a.mv} mV`);
       if (a.nbr !== null) bits.push(`이웃 ${a.nbr}`);
+      text = bits.join(' · ');
+    }
+  } else if (n.infoType === 'POS') {
+    const ps = parsePos(n.info);
+    if (ps) {
+      tags.push({ text: '위치 보고', accent: true });
+      const bits: string[] = [];
+      if (ps.accM !== null) bits.push(`±${ps.accM} m`);
+      bits.push(ps.src === 'P' ? '폰' : ps.src === 'G' ? 'GNSS' : ps.src === 'M' ? '수동' : '출처 미상');
+      if (ps.ageS !== null) bits.push(`fix ${ps.ageS}s 전`);
+      if (ps.floor && ps.floor !== '-') bits.push(`${ps.floor}층`);
       text = bits.join(' · ');
     }
   } else if (n.infoType === 'RB') {

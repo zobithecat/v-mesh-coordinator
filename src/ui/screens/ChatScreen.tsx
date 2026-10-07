@@ -6,6 +6,8 @@ import { Btn } from '../components/Base';
 import { hhmm, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
 import { utf8Len } from '../../protocol/mesh';
+import { positionForPin } from '../../services/location';
+import { sharePositionNow } from '../../services/coordinator';
 
 function Bubble({ m, t }: { m: ChatMessage; t: ReturnType<typeof useTheme> }) {
   const tx = m.dir === 'tx';
@@ -34,6 +36,26 @@ export default function ChatScreen() {
   const [err, setErr] = useState('');
   const [via, setVia] = useState<string | null>(null);
   const [bleMesh, setBleMesh] = useState(false);
+  const [presetBusy, setPresetBusy] = useState(false);
+
+  // Mask on, one hand, moving: nobody types 60 bytes. Three presets, position appended
+  // ("@lat,lon", 5 decimals ≈ 1 m), sent as ordinary chat so every node renders them; the
+  // distress one also makes the connected node beacon !POS right now.
+  const PRESETS: Array<{ label: string; text: string; sos?: boolean }> = [
+    { label: '🆘 구조 요청', text: '구조 요청', sos: true },
+    { label: '✅ 안전함', text: '안전함' },
+    { label: '🚶 이동 중', text: '이동 중' },
+  ];
+  const sendPreset = async (p: { text: string; sos?: boolean }) => {
+    if (!target || presetBusy) return;
+    setPresetBusy(true); setErr('');
+    try {
+      const fix = p.sos ? await sharePositionNow(target.deviceId) : await positionForPin();
+      const body = fix ? `${p.text} @${fix.lat.toFixed(5)},${fix.lon.toFixed(5)}` : p.text;
+      await connections.sendChat(target.deviceId, body);
+    } catch (e: any) { setErr(e?.message ?? String(e)); }
+    finally { setPresetBusy(false); }
+  };
   const listRef = useRef<FlatList>(null);
 
   const connected = useMemo(() => Object.values(links).filter((l) => l.state === 'connected'), [links]);
@@ -67,6 +89,16 @@ export default function ChatScreen() {
         renderItem={({ item }) => <Bubble m={item} t={t} />}
         ListEmptyComponent={<Text style={{ color: t.sub, textAlign: 'center', padding: 26 }}>메시지가 없습니다</Text>}
       />
+      {target ? (
+        <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 6 }}>
+          {PRESETS.map((p) => (
+            <Pressable key={p.text} onPress={() => void sendPreset(p)} disabled={presetBusy}
+              style={[s.chip, { flex: 1, alignItems: 'center', paddingVertical: 8, borderColor: p.sos ? t.bad : t.line, backgroundColor: t.card, opacity: presetBusy ? 0.5 : 1 }]}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: p.sos ? t.bad : t.ink }}>{p.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {meshCapable ? (
         <View style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 4 }}>
           {[['LoRa 메시', false], ['BLE 메시 (≤ 87 B)', true]].map(([label, m]) => (

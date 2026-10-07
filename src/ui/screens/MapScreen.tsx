@@ -72,7 +72,7 @@ export default function MapScreen() {
       out.push({
         key: n.id, title: `${nodeTitle(n)} · ${n.id}`,
         sub: `${ago(n.lastSeen, now)} · ${n.lastType}${n.online ? '' : ' · 끊김'}${d.tags.length ? ' · ' + d.tags.map((x) => x.text).join(' ') : ''}`,
-        color: !n.online ? '#888' : hot ? '#c0392b' : n.locSource === 'beacon' ? '#2980b9' : '#27ae60', lat: n.lat!, lon: n.lon!,
+        color: !n.online ? '#888' : hot ? '#c0392b' : n.locSource === 'beacon' || n.locSource === 'pos' ? '#2980b9' : '#27ae60', lat: n.lat!, lon: n.lon!,
       });
     }
     return out;
@@ -176,7 +176,7 @@ export default function MapScreen() {
             <Marker key={n.id} ref={(r) => { markerRefs.current[n.id] = r; }}
               coordinate={{ latitude: n.lat!, longitude: n.lon! }} zIndex={selected === n.id ? 100 : 1}
               onPress={() => setSelected(n.id)}
-              pinColor={!n.online ? 'gray' : hot ? 'red' : n.locSource === 'beacon' ? 'blue' : 'green'}
+              pinColor={!n.online ? 'gray' : hot ? 'red' : n.locSource === 'beacon' || n.locSource === 'pos' ? 'blue' : 'green'}
               title={`${nodeTitle(n)} · ${n.id}`} description={`${ago(n.lastSeen, now)} · ${n.lastType}${n.online ? '' : ' · 끊김'}`}>
               <Callout tooltip={false}>
                 <View style={{ maxWidth: 240, padding: 4 }}>
@@ -184,7 +184,7 @@ export default function MapScreen() {
                   <Text style={{ fontSize: 12 }}>{d.tags.map((x) => x.text).join(' · ')}{d.text ? `\n${d.text}` : ''}</Text>
                   <Text style={{ fontSize: 12, color: '#666' }}>
                     {ago(n.lastSeen, now)} · {n.lastType}{n.online ? '' : ' · 끊김'}{'\n'}
-                    {n.locSource === 'beacon' ? '라우터 비콘 위치' : '발견 당시 폰 위치'}{n.locAt ? ` · ${ago(n.locAt, now)}` : ''}
+                    {n.locSource === 'beacon' ? '라우터 비콘 위치' : n.locSource === 'pos' ? '노드가 보고한 위치 (!POS)' : '발견 당시 폰 위치'}{n.locAt ? ` · ${ago(n.locAt, now)}` : ''}
                   </Text>
                 </View>
               </Callout>
@@ -230,7 +230,7 @@ export default function MapScreen() {
             ))}
           </ScrollView>
         ) : (
-          <Text style={{ color: t.sub, fontSize: 11, marginTop: 2 }}>보라 연결 중 게이트웨이 · 주황 마지막 접속 · 초록 수신 지점 · 파랑 라우터 좌표 · 회색 끊김</Text>
+          <Text style={{ color: t.sub, fontSize: 11, marginTop: 2 }}>보라 연결 중 게이트웨이 · 주황 마지막 접속 · 초록 수신 지점 · 파랑 노드가 보고한 좌표(!RB/!POS) · 회색 끊김</Text>
         )}
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
           {unpinned.length ? <Btn label="위치 없는 노드를 현재 위치에 핀" ghost small onPress={pinHere} /> : null}

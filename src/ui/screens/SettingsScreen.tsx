@@ -61,6 +61,7 @@ export default function SettingsScreen() {
       </Card>
       <Card title="지도">
         <Row label="새 노드를 현재 위치에 핀" hint="발견 순간의 폰 위치. 라우터 비콘 좌표가 있으면 그걸 우선" value={s.pinNewNodes} onChange={toggle('pinNewNodes')} />
+        <Row label="내 위치를 노드에 공유 (!POS)" hint="연결된 노드에 1분마다 폰 위치를 넘기고, 노드가 메시에 !POS로 방송합니다. 암호화 없는 채널이라 기본은 꺼짐. 🆘 프리셋은 이 설정과 무관하게 1회 보냅니다" value={s.sharePosition} onChange={toggle('sharePosition')} />
       </Card>
       <Card title="수신 발자국 (커버리지)">
         <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18, marginBottom: 8 }}>

@@ -163,6 +163,9 @@ export class VehicleLink implements MeshLink {
       case 'err':
         this.ev.log('err', `페이저: ${m.s}`);
         break;
+      case 'cfg':
+        this.ev.log('sys', `노드 ID → ${m.node_id} (${m.applied === 'reboot' ? '재부팅 후 적용' : '즉시 적용'})`);
+        break;
       default:
         this.ev.log('json', raw, true);
     }

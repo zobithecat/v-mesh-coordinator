@@ -2,8 +2,9 @@
 import { LinkEvents } from '../ble/link';
 import { useStore } from '../store/useStore';
 import { notify } from './notifications';
-import { positionForPin } from './location';
-import { parseAL, parseRB } from '../protocol/l1';
+import { positionForPin, posVerb } from './location';
+import { connections } from '../ble/connection';
+import { parseAL, parsePos, parseRB } from '../protocol/l1';
 import { splitSenderPrefix } from '../protocol/mesh';
 import { AlertItem, ChatMessage } from '../store/types';
 import { deadman } from './deadman';
@@ -24,8 +25,25 @@ export async function trackGatewayPosition(deviceId: string, selfNodeId: string 
   if (!force && now - (lastGatewayFix.get(deviceId) ?? 0) < GATEWAY_POS_REFRESH_MS) return;
   lastGatewayFix.set(deviceId, now);
   const pos = await positionForPin();
-  if (pos) useStore.getState().setDevicePos(deviceId, pos, selfNodeId);
+  if (!pos) return;
+  const st = useStore.getState();
+  st.setDevicePos(deviceId, pos, selfNodeId);
+  // The node is where the phone is: hand it the fix so it can beacon !POS (if the user allows)
+  if (st.settings.sharePosition && st.links[deviceId]?.vehicle?.hello?.pos) {
+    try { await connections.link(deviceId)?.command(posVerb(pos)); } catch { /* best effort */ }
+  }
 }
+
+/** Distress / status preset: one !POS right now, regardless of the sharing switch — the user pressed it. */
+export async function sharePositionNow(deviceId: string): Promise<PhoneFixOrNull> {
+  const pos = await positionForPin();
+  if (!pos) return null;
+  if (useStore.getState().links[deviceId]?.vehicle?.hello?.pos) {
+    try { await connections.link(deviceId)?.command(posVerb(pos, true)); } catch { /* best effort */ }
+  }
+  return pos;
+}
+type PhoneFixOrNull = Awaited<ReturnType<typeof positionForPin>>;
 
 export function makeLinkEvents(deviceId: string, linkName: () => string, selfNodeIdOf: () => string | null = () => null): LinkEvents {
   const S = () => useStore.getState();
@@ -61,6 +79,11 @@ export function makeLinkEvents(deviceId: string, linkName: () => string, selfNod
       if (p.infoType === 'RB' && p.info) {
         const rb = parseRB(p.info);
         if (rb.lat !== null && rb.lon !== null) S().setNodeLocation(id, rb.lat, rb.lon, 'beacon');
+      }
+      // a node that says where it is (!POS, v1.24) overrides the "where I heard it" guess
+      if (p.infoType === 'POS' && p.info) {
+        const ps = parsePos(p.info);
+        if (ps && ps.lat !== null && ps.lon !== null) S().setNodeLocation(id, ps.lat, ps.lon, 'pos');
       }
     },
 

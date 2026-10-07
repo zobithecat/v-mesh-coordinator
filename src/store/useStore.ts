@@ -50,7 +50,7 @@ interface State {
 
   /** Upserts a node; returns true when the node is new to this phone. */
   upsertNode: (u: NodeUpsert) => { isNew: boolean; cameBack: boolean; stale: boolean };
-  setNodeLocation: (id: string, lat: number, lon: number, source: 'phone' | 'beacon') => void;
+  setNodeLocation: (id: string, lat: number, lon: number, source: 'phone' | 'beacon' | 'pos') => void;
   markNodeLost: (id: string, at: number) => void;
   removeNode: (id: string) => void;
   clearNodes: () => void;
@@ -172,8 +172,8 @@ export const useStore = create<State>()(
         set((s) => {
           const n = s.nodes[id];
           if (!n) return {};
-          // a router's own beacon position always beats where the phone happened to be
-          if (n.locSource === 'beacon' && source === 'phone') return {};
+          // a position the node reported itself (!RB, !POS) always beats where the phone happened to be
+          if ((n.locSource === 'beacon' || n.locSource === 'pos') && source === 'phone') return {};
           return { nodes: { ...s.nodes, [id]: { ...n, lat, lon, locSource: source, locAt: Date.now() } } };
         }),
       markNodeLost: (id, at) =>

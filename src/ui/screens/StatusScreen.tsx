@@ -124,7 +124,11 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const s = v?.status ?? null;
   const h = v?.hello ?? null;
   const [name, setName] = useState(h?.name ?? '');
+  const [nodeId, setNodeId] = useState(h?.id ?? '');
+  const [idErr, setIdErr] = useState('');
   useEffect(() => { if (h?.name !== undefined) setName(h.name); }, [h?.name]);
+  useEffect(() => { if (h?.id) setNodeId(h.id); }, [h?.id]);
+  const sharePosition = useStore((st2) => st2.settings.sharePosition);
   const drift = s ? (now - s.at) / 1000 : 0;
   const gst = s?.gst ?? '-';
   const gasState = gst[0] === 'R' ? '측정 중' : gst[0] === 'W' ? `예열 중${s?.gwarm ? ` · ${s.gwarm}초 남음` : ''}` : '센서 없음';
@@ -178,12 +182,32 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['BLE MTU', s?.phone_mtu ?? '—'],
         ]} />
       </Card>
-      <Card title="표시 이름">
+      <Card title="내 위치 공유 (!POS)">
+        <KV rows={[
+          ['공유', sharePosition ? '켬 — 1분마다 폰 위치를 노드에 전달' : '꺼짐 (설정 → 지도에서 켜기)', sharePosition ? t.good : undefined],
+          ['노드가 가진 위치', s?.pos ? `${s.pos.lat.toFixed(5)}, ${s.pos.lon.toFixed(5)}${s.pos.acc != null ? ` ±${s.pos.acc} m` : ''} · ${dur(s.pos.age)} 전` : '없음'],
+          ['노드 지원', h?.pos ? '예' : '아니요 (펌웨어 BLE v1.2 필요)'],
+        ]} />
+      </Card>
+      <Card title="표시 이름 / 노드 ID">
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="AIR01" placeholderTextColor={t.sub}
             style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: t.line }]} />
           <Btn label="저장" ghost onPress={() => { const v2 = name.trim(); if (v2) connections.link(l.deviceId)?.command('ID ' + v2); }} />
         </View>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <TextInput value={nodeId} onChangeText={(v) => { setNodeId(v.toUpperCase()); setIdErr(''); }} maxLength={3} autoCapitalize="characters" placeholder="P21" placeholderTextColor={t.sub}
+            style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: idErr ? t.bad : t.line, fontFamily: t.mono }]} />
+          <Btn label="노드 ID 저장" ghost onPress={() => {
+            const v2 = nodeId.trim().toUpperCase();
+            if (!/^[A-Z][0-9A-F]{2}$/.test(v2)) { setIdErr('역할 문자 + 16진수 2자리 (예: P21)'); return; }
+            if (v2 === h?.id) { setIdErr('지금 id와 같습니다'); return; }
+            void connections.link(l.deviceId)?.command('NODEID ' + v2);
+          }} />
+        </View>
+        <Text style={{ color: idErr ? t.bad : t.sub, fontSize: 11, marginTop: 4 }}>
+          {idErr || '라우팅 id는 메시 전체에서 유일해야 합니다. P10–P17은 ME25LS02 플릿, P20–P23·P50은 콤보 보드가 씁니다. 저장 후 노드가 알려주는 대로 재부팅이 필요할 수 있습니다.'}
+        </Text>
       </Card>
     </>
   );

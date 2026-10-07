@@ -81,6 +81,7 @@ export interface VehicleStatus {
   csd?: number | null;
   mesh?: boolean;
   phone_mtu?: number;
+  pos?: { lat: number; lon: number; acc: number | null; age: number } | null; // what the node holds for !POS
 }
 
 export interface VehicleHello {
@@ -102,6 +103,7 @@ export interface VehicleHello {
   co_warn?: number; // ppm threshold
   cs?: 'dual' | 'initiator' | 'reflector' | 'none' | string;
   mesh?: number; // BLE mesh unicast address
+  pos?: boolean; // accepts the POS verb (BLE v1.2)
 }
 
 /** One finished Channel Sounding visit (`t:"cs"`). */
@@ -136,7 +138,7 @@ export interface MeshNode {
   lostNotifiedAt: number | null;
   lat: number | null;
   lon: number | null;
-  locSource: 'phone' | 'beacon' | null;
+  locSource: 'phone' | 'beacon' | 'pos' | null;
   locAt: number | null;
 }
 
@@ -189,6 +191,8 @@ export interface Settings {
   rawConsole: boolean;
   pinNewNodes: boolean;
   keepAwakeInForeground: boolean;
+  /** Hand the phone's fix to connected nodes that take POS (so they beacon !POS). Off by default: it puts you on an open channel. */
+  sharePosition: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -202,4 +206,5 @@ export const DEFAULT_SETTINGS: Settings = {
   rawConsole: false,
   pinNewNodes: true,
   keepAwakeInForeground: false,
+  sharePosition: false,
 };
