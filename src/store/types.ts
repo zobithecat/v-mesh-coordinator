@@ -67,6 +67,20 @@ export interface VehicleStatus {
   bcn_n: number;
   bcn_in: number | null;
   at: number; // phone epoch ms when received
+  // combo node extras (all optional; vehicle pager never sends them)
+  gas?: string;
+  gst?: string; // '-' none · 'W' warming · 'R' ready (+ 'G' alarm)
+  gmv?: number | null;
+  gwarm?: number;
+  gratio?: number | null;
+  gco?: number | null;
+  galarm?: boolean;
+  cs?: string;
+  cslink?: boolean;
+  cspeer?: string | null;
+  csd?: number | null;
+  mesh?: boolean;
+  phone_mtu?: number;
 }
 
 export interface VehicleHello {
@@ -78,9 +92,20 @@ export interface VehicleHello {
   sf: number;
   dbm: number;
   bcn_s: number;
-  warn_c: number;
+  warn_c: number | null;
   sleep_s: number;
+  /** Node class for dashboard selection (BLE_LINK Profile B, new key). Absent = 'vehicle'. */
+  kind?: 'vehicle' | 'air' | string;
+  // XIAO nRF54L15 combo node (BLE_6_lora_combo-seeeed)
+  board?: string;
+  gas?: string; // sensor model or 'none'
+  co_warn?: number; // ppm threshold
+  cs?: 'dual' | 'initiator' | 'reflector' | 'none' | string;
+  mesh?: number; // BLE mesh unicast address
 }
+
+/** One finished Channel Sounding visit (`t:"cs"`). */
+export interface CsVisit { peer: string; ifft: number | null; ps: number | null; rtt: number | null; at: number }
 
 export interface LinkInfo {
   deviceId: string;
@@ -89,7 +114,7 @@ export interface LinkInfo {
   name: string;
   lastError: string | null;
   tdeck?: TDeckStatus;
-  vehicle?: { hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number };
+  vehicle?: { hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number; lastCs?: CsVisit | null };
   noteCount?: number;
 }
 

@@ -240,6 +240,19 @@ class ConnectionManager {
     }
   }
 
+  /** Combo node only: send over BLE mesh instead of LoRa (MMSG). */
+  async sendMeshChat(deviceId: string, text: string): Promise<void> {
+    const link = this.link(deviceId);
+    if (!link) throw new Error('연결된 장치가 없습니다');
+    const st = this.S();
+    st.addMessage({
+      id: `tx-${Date.now()}`, dir: 'tx', from: 'me', fromName: null, text: `[BLE메시] ${text}`, rssi: null, snr: null, hops: 0,
+      at: Date.now(), partial: false, pending: false, via: deviceId,
+    });
+    await link.command('MMSG ' + text.replace(/\n/g, ' '));
+    st.log({ via: deviceId, cls: 'me', text: `(BLE 메시) ${text}`, hidden: false });
+  }
+
   tick(): void { for (const l of this.connectedLinks()) l.tick(); }
 }
 

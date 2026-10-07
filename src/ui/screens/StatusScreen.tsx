@@ -117,6 +117,78 @@ function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
   );
 }
 
+/** XIAO nRF54L15 combo node (hello.kind === 'air'): gas sensor, Channel Sounding, BLE mesh. */
+function AirCard({ l, now }: { l: LinkInfo; now: number }) {
+  const t = useTheme();
+  const v = l.vehicle;
+  const s = v?.status ?? null;
+  const h = v?.hello ?? null;
+  const [name, setName] = useState(h?.name ?? '');
+  useEffect(() => { if (h?.name !== undefined) setName(h.name); }, [h?.name]);
+  const drift = s ? (now - s.at) / 1000 : 0;
+  const gst = s?.gst ?? '-';
+  const gasState = gst[0] === 'R' ? '측정 중' : gst[0] === 'W' ? `예열 중${s?.gwarm ? ` · ${s.gwarm}초 남음` : ''}` : '센서 없음';
+  const alarm = !!s?.galarm;
+  const cs = v?.lastCs ?? null;
+  return (
+    <>
+      {alarm ? <Banner kind="hot" text={`CO ${fmt(s?.gco, 0)} ppm — 임계값 ${h?.co_warn ?? '?'} ppm 초과. 환기하세요.`} /> : null}
+      <Card title={`공기질${h?.gas && h.gas !== 'none' ? ` · ${h.gas}` : ''}`}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {[['CO ppm', fmt(s?.gco, 0), alarm], ['ratio', fmt(s?.gratio, 2), false], ['mV', fmt(s?.gmv, 0), false]].map(([k, val, hot], i) => (
+            <View key={i} style={[st.metric, { backgroundColor: t.bg }]}>
+              <Text style={{ fontSize: 21, fontWeight: '700', color: hot ? t.bad : t.ink, fontVariant: ['tabular-nums'] }}>{val as string}</Text>
+              <Text style={{ fontSize: 11, color: t.sub }}>{k as string}</Text>
+            </View>
+          ))}
+        </View>
+        <Text style={{ color: t.sub, fontSize: 12, marginTop: 8 }}>{gasState}{h?.co_warn ? ` · 경보 임계 ${h.co_warn} ppm` : ''}</Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+          <Btn label="깨끗한 공기 기준 재설정 (CAL)" ghost small onPress={() => connections.link(l.deviceId)?.command('CAL')} />
+        </View>
+      </Card>
+      <Card title={`Channel Sounding${h?.cs && h.cs !== 'none' ? ` · ${h.cs}` : ''}`}>
+        <KV rows={[
+          ['상태', s?.cs ?? '—'],
+          ['CS 링크', s ? (s.cslink ? `연결됨${s.cspeer ? ` · ${s.cspeer}` : ''}` : '없음') : '—'],
+          ['마지막 거리 (ifft)', s?.csd != null ? `${fmt(s.csd, 2)} m` : '—'],
+          ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
+        ]} />
+      </Card>
+      <Card title="공기질 비콘 (!AIR)">
+        <KV rows={[
+          ['송신 횟수', s ? `${s.bcn_n}회` : '—'],
+          ['다음 비콘', s ? (s.bcn_in === null ? '—' : dur(s.bcn_in - drift)) : '—'],
+          ['BLE 메시', s ? (s.mesh ? `준비됨${h?.mesh ? ` · 0x${h.mesh.toString(16).padStart(4, '0')}` : ''}` : '꺼짐') : '—'],
+        ]} />
+        <Text style={{ fontFamily: t.mono, fontSize: 12, color: t.sub, backgroundColor: t.bg, padding: 8, borderRadius: 8, marginVertical: 8 }}>
+          {v?.lastBeacon ? v.lastBeacon.replace(/\t/g, '  ⇥  ') : '아직 송신한 비콘이 없습니다'}
+        </Text>
+        <Btn label="지금 비콘 보내기" ghost small onPress={() => connections.link(l.deviceId)?.command('BCN')} />
+      </Card>
+      <Card title="LoRa 링크">
+        <KV rows={[
+          ['메시', s ? (s.radio ? `SX1262 응답 없음 (${s.radio})` : s.link ? '수신 중' : '3분 넘게 조용함') : '—', s?.radio ? t.bad : undefined],
+          ['들리는 노드', s ? `${s.nodes}개` : '—'],
+          ['마지막 수신 RSSI', s?.rssi == null ? '—' : `${s.rssi} dBm`],
+          ['수신 / 중복 / 손상', s ? `${s.rx} / ${s.dup} / ${s.bad}` : '—'],
+          ['송신 / LBT 양보', s ? `${s.tx} / ${s.lbt}` : '—'],
+          ['가동 시간', s ? dur(s.up + drift) : '—'],
+          ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}${h.board ? ` · ${h.board}` : ''}` : '—'],
+          ['BLE MTU', s?.phone_mtu ?? '—'],
+        ]} />
+      </Card>
+      <Card title="표시 이름">
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="AIR01" placeholderTextColor={t.sub}
+            style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: t.line }]} />
+          <Btn label="저장" ghost onPress={() => { const v2 = name.trim(); if (v2) connections.link(l.deviceId)?.command('ID ' + v2); }} />
+        </View>
+      </Card>
+    </>
+  );
+}
+
 export default function StatusScreen() {
   const t = useTheme();
   const nav = useNavigation<any>();
@@ -159,7 +231,8 @@ export default function StatusScreen() {
                 : <Btn label="연결" small onPress={() => connections.want(d.id)} />}
             </View>
             {connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
-            {connected && l?.kind === 'vehicle' ? <VehicleCard l={l} now={now} /> : null}
+            {connected && l?.kind === 'vehicle' && l.vehicle?.hello?.kind === 'air' ? <AirCard l={l} now={now} /> : null}
+            {connected && l?.kind === 'vehicle' && l.vehicle?.hello?.kind !== 'air' ? <VehicleCard l={l} now={now} /> : null}
           </View>
         );
       })}

@@ -4,7 +4,7 @@ import { NUS_RX, NUS_SVC, NUS_TX } from './uuids';
 import { b64ToBytes, bytesToB64, utf8Encode, Utf8Stream } from './codec';
 import { LinkEvents, MeshLink } from './link';
 import { useStore } from '../store/useStore';
-import { VehicleHello, VehicleStatus } from '../store/types';
+import { CsVisit, VehicleHello, VehicleStatus } from '../store/types';
 import { hopsFor } from '../protocol/envelope';
 import { utf8Truncate } from '../protocol/mesh';
 
@@ -26,6 +26,7 @@ export class VehicleLink implements MeshLink {
   private hello: VehicleHello | null = null;
   private beaconCount = 0;
   private lastBeacon: string | null = null;
+  private lastCs: CsVisit | null = null;
 
   constructor(readonly deviceId: string, private ev: LinkEvents) {}
 
@@ -86,7 +87,7 @@ export class VehicleLink implements MeshLink {
     const st = useStore.getState();
     const prev = st.links[this.deviceId]?.vehicle ?? { hello: null, status: null, lastBeacon: null, beaconCount: 0 };
     st.setLink(this.deviceId, {
-      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount },
+      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs },
     });
     this.ev.statusChanged();
   }
@@ -146,6 +147,19 @@ export class VehicleLink implements MeshLink {
       case 'pong':
         this.ev.log('sys', `Range PING #${m.seq}에 응답함 (${m.n}회째)`);
         break;
+      case 'cs':
+        // one finished Channel Sounding visit (combo node): peer id + three distance estimates
+        this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, at: Date.now() };
+        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m · ps ${m.ps ?? '—'} m · rtt ${m.rtt ?? '—'} m`);
+        this.setVehicle({});
+        break;
+      case 'mesh': {
+        // BLE mesh group chat (combo node) — rendered in the chat tab, marked as mesh
+        const ageS: number = m.age ?? 0;
+        if (m.dir === 'tx') { if (ageS > 0) this.ev.log('sys', `(기록) 메시 송신: ${m.text}`, true); break; }
+        this.ev.message(`[BLE메시] ${m.text}`, { src: String(m.from ?? 'mesh'), rssi: null, snr: null, ttl: 0, hops: 0, partial: false, ageS });
+        break;
+      }
       case 'err':
         this.ev.log('err', `페이저: ${m.s}`);
         break;

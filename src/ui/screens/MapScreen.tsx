@@ -146,7 +146,7 @@ export default function MapScreen() {
         })}
         {gateways.map((d) => {
           const connected = links[d.id]?.state === 'connected';
-          const kind = d.kind === 'tdeck' ? 'T-Deck 게이트웨이' : d.kind === 'vehicle' ? '차량 페이저' : '장치';
+          const kind = d.kind === 'tdeck' ? 'T-Deck 게이트웨이' : links[d.id]?.vehicle?.hello?.kind === 'air' ? '공기질/CS 노드' : d.kind === 'vehicle' ? '차량 페이저' : '장치';
           return (
             <Marker key={`gw-${d.id}`} ref={(r) => { markerRefs.current[`gw-${d.id}`] = r; }}
               coordinate={{ latitude: d.lastPos!.lat, longitude: d.lastPos!.lon }}

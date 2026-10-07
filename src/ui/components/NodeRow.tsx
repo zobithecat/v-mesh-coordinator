@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { MeshNode } from '../../store/types';
 import { ROLE, ago, fmt, useTheme } from '../theme';
 import { Tag } from './Base';
-import { battPct, parseCar, parseFS, parseRB, parseRS, splitTabs } from '../../protocol/l1';
+import { battPct, parseAir, parseCar, parseFS, parseRB, parseRS, splitTabs } from '../../protocol/l1';
 
 export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: boolean; accent?: boolean }>; text: string } {
   const tags: Array<{ text: string; hot?: boolean; accent?: boolean }> = [];
@@ -19,6 +19,18 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
       if (c.rh !== null) bits.push(`${c.rh}%`);
       if (c.vbatMv !== null) bits.push(`${battPct(c.vbatMv)}% (${(c.vbatMv / 1000).toFixed(2)}V)`);
       if (c.nbr !== null) bits.push(`이웃 ${c.nbr}`);
+      text = bits.join(' · ');
+    }
+  } else if (n.infoType === 'AIR') {
+    const a = parseAir(n.info);
+    if (a) {
+      tags.push({ text: a.state === 'R' ? '공기질' : a.state === 'W' ? '공기질 예열' : '센서 없음', accent: a.state === 'R' });
+      if (a.alarm) tags.push({ text: 'CO 경보', hot: true });
+      const bits: string[] = [];
+      if (a.coPpm !== null) bits.push(`CO ${a.coPpm} ppm`);
+      if (a.ratio !== null) bits.push(`ratio ${a.ratio}`);
+      if (a.mv !== null) bits.push(`${a.mv} mV`);
+      if (a.nbr !== null) bits.push(`이웃 ${a.nbr}`);
       text = bits.join(' · ');
     }
   } else if (n.infoType === 'RB') {
@@ -41,7 +53,7 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
 }
 
 export function nodeTitle(n: MeshNode): string {
-  return n.name || (n.infoType === 'RB' ? '엣지 라우터' : ROLE[n.id[0]]) || n.id;
+  return n.name || (n.infoType === 'RB' ? '엣지 라우터' : n.infoType === 'AIR' ? '공기질 노드' : ROLE[n.id[0]]) || n.id;
 }
 
 export function NodeRow({ n, now }: { n: MeshNode; now: number }) {

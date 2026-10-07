@@ -64,6 +64,31 @@ export function parseCar(args: string): CarBeacon | null {
   };
 }
 
+// ---- !AIR  (proposed, BLE_6_lora_combo-seeeed) ----
+// !AIR\t<id>\t<st>\t<mv>\t<ratio>\t<co>\t<up_s>\t<nbr>   st: '-' none | 'W' warming | 'R' ready, + 'G' = CO over threshold
+export interface AirBeacon {
+  id: string;
+  state: '-' | 'W' | 'R';
+  alarm: boolean;
+  mv: number | null;
+  ratio: number | null;
+  coPpm: number | null;
+  upS: number | null;
+  nbr: number | null;
+}
+export function parseAir(args: string): AirBeacon | null {
+  const f = splitTabs(args, 7);
+  if (f.length < 2) return null;
+  const st = f[1] || '-';
+  const s0 = st[0];
+  return {
+    id: f[0],
+    state: s0 === 'W' || s0 === 'R' ? s0 : '-',
+    alarm: st.includes('G'),
+    mv: num(f[2]), ratio: num(f[3]), coPpm: num(f[4]), upS: num(f[5]), nbr: num(f[6]),
+  };
+}
+
 // ---- !RB  (v1.11) ----
 export interface RouterBeacon {
   caps: string;
@@ -150,7 +175,7 @@ export function battPct(mv: number): number {
 }
 
 /** Status-bearing L1 types whose args are worth keeping on the node row. */
-export const INFO_TYPES = new Set(['RB', 'RS', 'CAR', 'FS', 'CS']);
+export const INFO_TYPES = new Set(['RB', 'RS', 'CAR', 'FS', 'CS', 'AIR']);
 
 /** Periodic beacon-class frames the console hides by default. */
 export const BEACON_TYPES = new Set(['RS', 'RB', 'CS']);
