@@ -14,7 +14,11 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "새로 발견한 LoRa 노드를 지도에 표시하기 위해 현재 위치를 사용합니다.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "백그라운드에서 발견한 LoRa 노드의 위치를 지도에 기록하기 위해 사용합니다.",
-        "UIBackgroundModes": ["bluetooth-central", "fetch", "processing"],
+        "UIBackgroundModes": [
+          "bluetooth-central",
+          "fetch",
+          "processing"
+        ],
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -47,7 +51,9 @@
         "react-native-ble-plx",
         {
           "isBackgroundEnabled": true,
-          "modes": ["central"],
+          "modes": [
+            "central"
+          ],
           "bluetoothAlwaysPermission": "T-Deck / 차량 페이저와 BLE로 연결해 LoRa 메시 상태를 백그라운드에서도 받습니다."
         }
       ],
@@ -61,12 +67,19 @@
       [
         "expo-build-properties",
         {
-          "android": { "minSdkVersion": 26, "compileSdkVersion": 36, "targetSdkVersion": 36 },
-          "ios": { "deploymentTarget": "17.0" }
+          "android": {
+            "minSdkVersion": 26,
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36
+          },
+          "ios": {
+            "deploymentTarget": "17.0"
+          }
         }
       ],
       "expo-background-task",
-      "./plugins/withNotifeeForegroundService"
+      "./plugins/withNotifeeForegroundService",
+      "expo-sharing"
     ]
   }
 }

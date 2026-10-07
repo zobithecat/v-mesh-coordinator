@@ -7,6 +7,7 @@ import { parseAL, parseRB } from '../protocol/l1';
 import { splitSenderPrefix } from '../protocol/mesh';
 import { AlertItem, ChatMessage } from '../store/types';
 import { deadman } from './deadman';
+import { recordFootprint } from './footprint';
 
 let msgSeq = 0;
 const newId = (p: string) => `${p}-${Date.now()}-${++msgSeq}`;
@@ -55,6 +56,7 @@ export function makeLinkEvents(deviceId: string, linkName: () => string, selfNod
         notify.nodeBack(node);
       }
       void deadman.nodesChanged();
+      void recordFootprint(id, p.hops ?? -1, p.lastType ?? '', deviceId, p.ageS ?? 0);
       // a router beacon carries its own position — the one case we pin something other than ourselves
       if (p.infoType === 'RB' && p.info) {
         const rb = parseRB(p.info);

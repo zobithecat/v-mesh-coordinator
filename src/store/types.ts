@@ -2,6 +2,18 @@ export type DeviceKind = 'tdeck' | 'vehicle' | 'unknown';
 
 export interface GeoFix { lat: number; lon: number; at: number }
 
+/** One coverage sample: the phone was here when a frame from the node arrived. */
+export interface FootSample {
+  at: number; // first frame heard at this spot (epoch ms)
+  lat: number;
+  lon: number;
+  hops: number; // 0 direct, 1/2 relayed, -1 unknown — the best (lowest) seen at this spot
+  type: string; // frame type of the first hit
+  via: string; // gateway deviceId
+  lastAt?: number; // last frame heard while still at this spot
+  n?: number; // frames heard at this spot
+}
+
 export interface KnownDevice {
   id: string; // BLE peripheral id (iOS UUID / Android MAC)
   name: string;

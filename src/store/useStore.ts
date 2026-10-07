@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  AlertItem, ChatMessage, ConsoleLine, DEFAULT_SETTINGS, KnownDevice, LinkInfo, MeshNode, Settings,
+  AlertItem, ChatMessage, ConsoleLine, DEFAULT_SETTINGS, FootSample, KnownDevice, LinkInfo, MeshNode, Settings,
 } from './types';
 
 const MAX_MESSAGES = 500;
@@ -31,6 +31,7 @@ interface State {
   devices: Record<string, KnownDevice>;
   links: Record<string, LinkInfo>;
   nodes: Record<string, MeshNode>;
+  footprints: Record<string, FootSample[]>;
   messages: ChatMessage[];
   alerts: AlertItem[];
   console: ConsoleLine[];
@@ -53,6 +54,9 @@ interface State {
   markNodeLost: (id: string, at: number) => void;
   removeNode: (id: string) => void;
   clearNodes: () => void;
+  addFootprint: (id: string, s: FootSample) => void;
+  touchFootprint: (id: string, at: number, hops: number) => void;
+  clearFootprints: (id?: string) => void;
 
   addMessage: (m: ChatMessage) => void;
   markSent: (via: string) => void;
@@ -74,6 +78,7 @@ export const useStore = create<State>()(
       devices: {},
       links: {},
       nodes: {},
+      footprints: {},
       messages: [],
       alerts: [],
       console: [],
@@ -180,6 +185,35 @@ export const useStore = create<State>()(
           return { nodes };
         }),
       clearNodes: () => set({ nodes: {} }),
+      addFootprint: (id, s) =>
+        set((st) => {
+          const list = [...(st.footprints[id] ?? []), { ...s, lastAt: s.at, n: 1 }];
+          // over the cap: drop every other sample from the older half, keep first and last intact
+          if (list.length > 600) {
+            const keepFrom = Math.floor(list.length / 2);
+            const thinned = list.filter((_, i) => i === 0 || i >= keepFrom || i % 2 === 0);
+            return { footprints: { ...st.footprints, [id]: thinned } };
+          }
+          return { footprints: { ...st.footprints, [id]: list } };
+        }),
+      touchFootprint: (id, at, hops) =>
+        set((st) => {
+          const list = st.footprints[id];
+          if (!list || list.length === 0) return {};
+          const last = list[list.length - 1];
+          const upd: FootSample = {
+            ...last, lastAt: at, n: (last.n ?? 1) + 1,
+            hops: hops >= 0 && (last.hops < 0 || hops < last.hops) ? hops : last.hops,
+          };
+          return { footprints: { ...st.footprints, [id]: [...list.slice(0, -1), upd] } };
+        }),
+      clearFootprints: (id) =>
+        set((st) => {
+          if (!id) return { footprints: {} };
+          const footprints = { ...st.footprints };
+          delete footprints[id];
+          return { footprints };
+        }),
 
       addMessage: (m) =>
         set((s) => {
@@ -232,6 +266,7 @@ export const useStore = create<State>()(
         settings: s.settings,
         devices: s.devices,
         nodes: s.nodes,
+        footprints: s.footprints,
         messages: s.messages.map((m) => ({ ...m, pending: false })),
         alerts: s.alerts,
       }),

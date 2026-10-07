@@ -6,6 +6,9 @@ import { Btn, Card } from '../components/Base';
 import { useTheme } from '../theme';
 import { Settings } from '../../store/types';
 import { runBackgroundSelfTest } from '../../services/notifications';
+import { footprintsCsv } from '../../services/footprint';
+import { shareTextFile } from '../../services/exportFile';
+import { Alert } from 'react-native';
 
 function Row({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
   const t = useTheme();
@@ -26,6 +29,10 @@ export default function SettingsScreen() {
   const s = useStore((st) => st.settings);
   const set = useStore((st) => st.setSettings);
   const alerts = useStore((st) => st.alerts);
+  const footprints = useStore((st) => st.footprints);
+  const clearFootprints = useStore((st) => st.clearFootprints);
+  const fpNodes = Object.keys(footprints).length;
+  const fpCount = Object.values(footprints).reduce((n, l) => n + l.length, 0);
   const toggle = (k: keyof Settings) => (v: boolean) => set({ [k]: v } as Partial<Settings>);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
@@ -54,6 +61,18 @@ export default function SettingsScreen() {
       </Card>
       <Card title="지도">
         <Row label="새 노드를 현재 위치에 핀" hint="발견 순간의 폰 위치. 라우터 비콘 좌표가 있으면 그걸 우선" value={s.pinNewNodes} onChange={toggle('pinNewNodes')} />
+      </Card>
+      <Card title="수신 발자국 (커버리지)">
+        <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18, marginBottom: 8 }}>
+          노드의 프레임을 받을 때마다 폰 위치를 기록합니다 (50 m 이상 이동했거나 5분이 지났을 때만, 노드당 최대 600곳). 릴레이 경유 프레임도 포함하며 홉 수를 함께 적습니다. 지도에서 노드를 선택하면 표시됩니다.{'\n'}
+          현재 {fpNodes}개 노드 · {fpCount}곳.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn label="전체 CSV 내보내기" small onPress={() => void shareTextFile(`vmesh-coverage-all-${new Date().toISOString().slice(0, 10)}.csv`, footprintsCsv())} disabled={fpCount === 0} />
+          <Btn label="모두 지우기" ghost small danger disabled={fpCount === 0} onPress={() => Alert.alert('발자국 지우기', `${fpNodes}개 노드의 위치 기록 ${fpCount}곳을 모두 지웁니다. 먼저 CSV로 내보내 두세요.`, [
+            { text: '취소', style: 'cancel' }, { text: '지우기', style: 'destructive', onPress: () => clearFootprints() },
+          ])} />
+        </View>
       </Card>
       <Card title="정보">
         <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18 }}>

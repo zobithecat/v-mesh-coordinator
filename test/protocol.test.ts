@@ -103,3 +103,12 @@ test('helpers', () => {
   const out = s.decode(bytes.slice(0, cut)) + s.decode(bytes.slice(cut));
   assert.equal(out, '{"t":"msg","text":"안녕"}\n');
 });
+
+import { haversineM, fmtDist } from '../src/protocol/geo';
+test('geo: 신논현역 → 논현역 ≈ 0.95 km', () => {
+  const d = haversineM(37.5045, 127.0250, 37.5110, 127.0215);
+  assert.ok(d > 700 && d < 1000, String(d));
+  assert.equal(haversineM(37.5, 127.0, 37.5, 127.0), 0);
+  assert.equal(fmtDist(d), (d / 1000).toFixed(2) + ' km');
+  assert.equal(fmtDist(42.4), '42 m');
+});
