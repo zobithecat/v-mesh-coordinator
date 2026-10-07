@@ -109,6 +109,7 @@ test('geo: 신논현역 → 논현역 ≈ 0.95 km', () => {
   const d = haversineM(37.5045, 127.0250, 37.5110, 127.0215);
   assert.ok(d > 700 && d < 1000, String(d));
   assert.equal(haversineM(37.5, 127.0, 37.5, 127.0), 0);
-  assert.equal(fmtDist(d), (d / 1000).toFixed(2) + ' km');
+  assert.equal(fmtDist(d), `${Math.round(d)} m`);
+  assert.equal(fmtDist(1500), '1.50 km');
   assert.equal(fmtDist(42.4), '42 m');
 });
