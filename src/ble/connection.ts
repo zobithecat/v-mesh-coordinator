@@ -203,7 +203,10 @@ class ConnectionManager {
       bleManager.startDeviceScan(SCAN_SERVICES, { allowDuplicates: false }, (err, dev) => {
       if (err) { onError?.(err.message); this.scanning = false; return; }
       if (!dev) return;
-      const name = dev.name ?? dev.localName ?? '';
+      // iOS reports the cached GAP device name (e.g. "ME25LS02 CS Initiator") as `name` once it
+      // has ever seen the peripheral; the advertised local name ("PAGER-P10") is what the node
+      // means us to see, so prefer it.
+      const name = dev.localName ?? dev.name ?? '';
       let kind = kindFromServices(dev.serviceUUIDs);
       if (kind === 'unknown') kind = kindFromName(name);
         onFound({ id: dev.id, name: name || dev.id, kind, rssi: dev.rssi ?? null });

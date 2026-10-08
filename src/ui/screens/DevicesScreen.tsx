@@ -7,7 +7,7 @@ import { connections } from '../../ble/connection';
 import { DeviceKind } from '../../store/types';
 
 interface Found { id: string; name: string; kind: DeviceKind; rssi: number | null }
-const kindLabel = (k: DeviceKind) => (k === 'tdeck' ? 'T-Deck 게이트웨이' : k === 'vehicle' ? '차량 페이저' : '알 수 없음');
+const kindLabel = (k: DeviceKind) => (k === 'tdeck' ? 'T-Deck 게이트웨이' : k === 'vehicle' ? 'Profile B 노드 (페이저 / 앵커 / 콤보)' : '알 수 없음');
 
 export default function DevicesScreen() {
   const t = useTheme();
