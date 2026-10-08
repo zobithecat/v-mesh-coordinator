@@ -66,7 +66,11 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
     text = `duty ${fs.duty ?? '—'} · ${fs.rpm ?? '—'} rpm`;
   } else if (n.infoType === 'CS') {
     tags.push({ text: 'CS 앵커' });
-    text = splitTabs(n.info, 1)[1] ?? '';
+    const rest = splitTabs(n.info, 1)[1] ?? '';
+    // "ifft=1.17m ps=1.7m rtt=12m peer=P12" (bare or tab-separated) → "P12까지 1.17 m"
+    const ifft = /ifft=([-\d.]+)/.exec(rest)?.[1];
+    const peer = /peer=([A-Z][0-9A-F]{2})/.exec(rest)?.[1];
+    text = ifft ? `${peer ? `${peer}까지 ` : ''}${ifft} m (ifft)` : rest.replace(/\t/g, ' ');
   }
   return { tags, text };
 }

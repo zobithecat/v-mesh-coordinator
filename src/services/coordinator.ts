@@ -88,6 +88,19 @@ export function makeLinkEvents(deviceId: string, linkName: () => string, selfNod
     },
 
     message: (text, info) => {
+      // PROTOCOL §5 migration leftovers: the ME25LS02 anchors still put their CS report on
+      // the air as a BARE line ("CS ifft=… ps=… rtt=… peer=P12", the edge router's regex
+      // wants it that way) and a node without the grandfather list hands it to us as chat.
+      // It is telemetry: file it on the node, show it in the console, never in the chat.
+      const sys = text.match(/^(CS|SYS)[ \t](.*)$/s);
+      if (sys) {
+        S().log({ via: deviceId, cls: 'L1', text: `${info.src} ${text}`, hidden: sys[1] === 'CS' });
+        const peer = /peer=([A-Z][0-9A-F]{2})/.exec(text)?.[1];
+        S().upsertNode({ id: info.src, via: deviceId, lastType: sys[1], infoType: sys[1], info: `${info.src}\t${sys[2]}`, hops: info.hops });
+        if (peer) S().upsertNode({ id: peer, via: deviceId, lastType: 'CSPEER', hops: -1, framesDelta: 0 });
+        void deadman.nodesChanged();
+        return;
+      }
       const { name, body } = splitSenderPrefix(text);
       const at = info.ageS ? Date.now() - info.ageS * 1000 : Date.now();
       const m: ChatMessage = {
