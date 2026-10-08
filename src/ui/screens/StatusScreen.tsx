@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useStore, activeAlerts } from '../../store/useStore';
 import { LinkInfo } from '../../store/types';
-import { Banner, Btn, Card, Dot, Empty, KV, Pill } from '../components/Base';
+import { Accordion, Banner, Btn, Card, Dot, Empty, KV, Pill } from '../components/Base';
 import { dur, fmt, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
 import { battPct } from '../../protocol/l1';
@@ -19,6 +19,7 @@ function TDeckCard({ l }: { l: LinkInfo }) {
   const t = useTheme();
   const st = l.tdeck;
   return (
+    <>
     <Card title="T-Deck 게이트웨이">
       <KV rows={[
         ['마지막 RSSI / SNR', st ? `${st.rssi ?? '—'} dBm · ${fmt(st.snr)} dB` : '—'],
@@ -28,11 +29,14 @@ function TDeckCard({ l }: { l: LinkInfo }) {
         ['MTU', st?.mtu],
         ['음성 노트', l.noteCount ? `${l.noteCount}개 수신` : '—'],
       ]} />
+    </Card>
+    <Accordion title="설정 · 상세" subtitle={st?.raw}>
       {st ? <Text style={{ color: t.sub, fontSize: 11, marginTop: 8, fontFamily: t.mono }}>{st.raw}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
         <Btn label="시계 다시 전송" ghost small onPress={() => connections.link(l.deviceId)?.command('SYNC_CLOCK')} />
       </View>
-    </Card>
+    </Accordion>
+    </>
   );
 }
 
@@ -96,7 +100,8 @@ function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
         </Text>
         <Btn label="지금 비콘 보내기" ghost small onPress={() => connections.link(l.deviceId)?.command('BCN')} />
       </Card>
-      <Card title="LoRa 링크">
+      <Accordion title="설정 · 상세" subtitle={s ? `노드 ${s.nodes}개 · RSSI ${s.rssi ?? '—'} dBm · 가동 ${dur(s.up + drift)}` : undefined}>
+        <Text style={[st.sub, { color: t.sub }]}>LoRa 링크</Text>
         <KV rows={[
           ['메시', s ? (s.radio ? `SX1262 응답 없음 (${s.radio})` : s.link ? '수신 중' : '3분 넘게 조용함') : '—', s?.radio ? t.bad : undefined],
           ['들리는 노드', s ? `${s.nodes}개` : '—'],
@@ -106,14 +111,13 @@ function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
           ['가동 시간', s ? dur(s.up + drift) : '—'],
           ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}` : '—'],
         ]} />
-      </Card>
-      <Card title="표시 이름">
+        <Text style={[st.sub, { color: t.sub }]}>표시 이름</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="CAR01" placeholderTextColor={t.sub}
             style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: t.line }]} />
           <Btn label="저장" ghost onPress={() => { const v2 = name.trim(); if (v2) connections.link(l.deviceId)?.command('ID ' + v2); }} />
         </View>
-      </Card>
+      </Accordion>
     </>
   );
 }
@@ -228,14 +232,21 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         ) : null}
       </Card>
       {h?.cs && h.cs !== 'none' ? <CsCalibration l={l} now={now} /> : null}
+      <Accordion title="설정 · 상세" subtitle={[
+        s ? `노드 ${s.nodes}개 · RSSI ${s.rssi ?? '—'} dBm` : null,
+        s?.time ? `시계 ${new Date(s.time.epoch * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : null,
+        sharePosition ? '위치 공유 켬' : null,
+      ].filter(Boolean).join(' · ') || undefined}>
       {h?.time ? (
-        <Card title="노드 시계 (!TM)">
+        <>
+          <Text style={[st.sub, { color: t.sub }]}>노드 시계 (!TM)</Text>
           <KV rows={[
             ['노드가 가진 시각', s?.time ? `${new Date(s.time.epoch * 1000).toLocaleString('ko-KR')} · ${s.time.src === 'P' ? '폰' : s.time.src} · 동기 ${dur(s.time.age)} 전` : '아직 없음 (연결 시 자동 전송)'],
           ]} />
-          <Btn label="지금 시계 전송" ghost small style={{ marginTop: 8 }} onPress={() => connections.link(l.deviceId)?.command(`TIME ${Math.floor(Date.now() / 1000)}`)} />
-        </Card>
+          <Btn label="지금 시계 전송" ghost small style={{ marginTop: 8, alignSelf: 'flex-start' }} onPress={() => connections.link(l.deviceId)?.command(`TIME ${Math.floor(Date.now() / 1000)}`)} />
+        </>
       ) : null}
+      </Accordion>
       {hasGas ? <Card title="공기질 비콘 (!AIR)">
         <KV rows={[
           ['송신 횟수', s ? `${s.bcn_n}회` : '—'],
@@ -247,7 +258,8 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         </Text>
         <Btn label="지금 비콘 보내기" ghost small onPress={() => connections.link(l.deviceId)?.command('BCN')} />
       </Card> : null}
-      <Card title="LoRa 링크">
+      <Accordion title="LoRa 링크 · 위치 공유 · 이름/ID" subtitle={h ? `${h.freq} MHz · SF${h.sf} · fw ${h.fw}` : undefined}>
+        <Text style={[st.sub, { color: t.sub }]}>LoRa 링크</Text>
         <KV rows={[
           ['메시', s ? (s.radio ? `SX1262 응답 없음 (${s.radio})` : s.link ? '수신 중' : '3분 넘게 조용함') : '—', s?.radio ? t.bad : undefined],
           ['들리는 노드', s ? `${s.nodes}개` : '—'],
@@ -258,16 +270,14 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}${h.board ? ` · ${h.board}` : ''}` : '—'],
           ['BLE MTU', s?.phone_mtu ?? '—'],
         ]} />
-        {!hasGas ? <Btn label="HB 비콘 지금 보내기" ghost small style={{ marginTop: 8 }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
-      </Card>
-      <Card title="내 위치 공유 (!POS)">
+        {!hasGas ? <Btn label="HB 비콘 지금 보내기" ghost small style={{ marginTop: 8, alignSelf: 'flex-start' }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
+        <Text style={[st.sub, { color: t.sub }]}>내 위치 공유 (!POS)</Text>
         <KV rows={[
           ['공유', sharePosition ? '켬 — 1분마다 폰 위치를 노드에 전달' : '꺼짐 (설정 → 지도에서 켜기)', sharePosition ? t.good : undefined],
           ['노드가 가진 위치', s?.pos ? `${s.pos.lat.toFixed(5)}, ${s.pos.lon.toFixed(5)}${s.pos.acc != null ? ` ±${s.pos.acc} m` : ''} · ${dur(s.pos.age)} 전` : '없음'],
           ['노드 지원', h?.pos ? '예' : '아니요 (펌웨어 BLE v1.2 필요)'],
         ]} />
-      </Card>
-      <Card title="표시 이름 / 노드 ID">
+        <Text style={[st.sub, { color: t.sub }]}>표시 이름 / 노드 ID</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="AIR01" placeholderTextColor={t.sub}
             style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: t.line }]} />
@@ -286,7 +296,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         <Text style={{ color: idErr ? t.bad : t.sub, fontSize: 11, marginTop: 4 }}>
           {idErr || '라우팅 id는 메시 전체에서 유일해야 합니다. P10–P17은 ME25LS02 플릿, P20–P23·P50은 콤보 보드가 씁니다. 저장 후 노드가 알려주는 대로 재부팅이 필요할 수 있습니다.'}
         </Text>
-      </Card>
+      </Accordion>
     </>
   );
 }
@@ -301,6 +311,8 @@ export default function StatusScreen() {
   const clearAlert = useStore((s) => s.clearAlert);
   const live = activeAlerts(alerts, now);
   const list = Object.values(devices);
+  const collapsed = useStore((s) => s.collapsed);
+  const setCollapsed = useStore((s) => s.setCollapsed);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
       {live.map((a) => (
@@ -316,9 +328,11 @@ export default function StatusScreen() {
       {list.map((d) => {
         const l = links[d.id];
         const connected = l?.state === 'connected';
+        const open = !collapsed[d.id];
         return (
           <View key={d.id}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+            <Pressable onPress={() => setCollapsed(d.id, open)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+              <Text style={{ color: t.sub, fontSize: 13, width: 14 }}>{open ? '▾' : '▸'}</Text>
               <Dot on={connected} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 17, fontWeight: '600', color: t.ink }}>{l?.name || d.name}</Text>
@@ -331,10 +345,10 @@ export default function StatusScreen() {
               {connected
                 ? <Btn label="끊기" ghost small onPress={() => connections.forget(d.id, false)} />
                 : <Btn label="연결" small onPress={() => connections.want(d.id)} />}
-            </View>
-            {connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
-            {connected && l?.kind === 'vehicle' && isMaskNode(l.vehicle?.hello) ? <AirCard l={l} now={now} /> : null}
-            {connected && l?.kind === 'vehicle' && !isMaskNode(l.vehicle?.hello) ? <VehicleCard l={l} now={now} /> : null}
+            </Pressable>
+            {open && connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
+            {open && connected && l?.kind === 'vehicle' && isMaskNode(l.vehicle?.hello) ? <AirCard l={l} now={now} /> : null}
+            {open && connected && l?.kind === 'vehicle' && !isMaskNode(l.vehicle?.hello) ? <VehicleCard l={l} now={now} /> : null}
           </View>
         );
       })}
@@ -343,6 +357,7 @@ export default function StatusScreen() {
 }
 
 const st = StyleSheet.create({
+  sub: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 12, marginBottom: 8 },
   metric: { flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
   input: { flex: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15 },
 });

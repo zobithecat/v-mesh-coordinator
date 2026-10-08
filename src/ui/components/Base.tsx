@@ -1,5 +1,7 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, ViewStyle, TextStyle, StyleProp } from 'react-native';
+import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View, ViewStyle, TextStyle, StyleProp } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) UIManager.setLayoutAnimationEnabledExperimental(true);
 import { useTheme } from '../theme';
 
 export function Card({ title, children, style }: { title?: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -77,6 +79,33 @@ export function Banner({ text, kind, onPress }: { text: string; kind: 'hot' | 'a
   );
 }
 
+/** Collapsible section. Controlled (open/onToggle) or self-managed (defaultOpen). */
+export function Accordion({ title, subtitle, open, defaultOpen = false, onToggle, right, children, style }: {
+  title: string; subtitle?: string; open?: boolean; defaultOpen?: boolean; onToggle?: (open: boolean) => void;
+  right?: React.ReactNode; children: React.ReactNode; style?: StyleProp<ViewStyle>;
+}) {
+  const t = useTheme();
+  const [selfOpen, setSelfOpen] = React.useState(defaultOpen);
+  const isOpen = open ?? selfOpen;
+  const toggle = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(180, 'easeInEaseOut', 'opacity'));
+    if (onToggle) onToggle(!isOpen); else setSelfOpen(!isOpen);
+  };
+  return (
+    <View style={[{ backgroundColor: t.card, borderColor: t.line }, s.card, { padding: 0, overflow: 'hidden' }, style]}>
+      <Pressable onPress={toggle} style={({ pressed }) => [s.accHead, { opacity: pressed ? 0.7 : 1 }]}>
+        <Text style={{ color: t.sub, fontSize: 13, width: 16 }}>{isOpen ? '▾' : '▸'}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: t.ink, fontWeight: '600', fontSize: 14 }}>{title}</Text>
+          {subtitle ? <Text style={{ color: t.sub, fontSize: 12 }} numberOfLines={1}>{subtitle}</Text> : null}
+        </View>
+        {right}
+      </Pressable>
+      {isOpen ? <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>{children}</View> : null}
+    </View>
+  );
+}
+
 export function Dot({ on, color }: { on: boolean; color?: string }) {
   const t = useTheme();
   return <View style={[s.dot, { backgroundColor: on ? (color ?? t.good) : t.sub }]} />;
@@ -91,5 +120,6 @@ const s = StyleSheet.create({
   pill: { fontSize: 12, fontWeight: '600', paddingVertical: 3, paddingHorizontal: 9, borderRadius: 99, borderWidth: 1, overflow: 'hidden' },
   tag: { fontSize: 10.5, fontWeight: '600', paddingVertical: 1, paddingHorizontal: 6, borderRadius: 5, marginRight: 4, overflow: 'hidden' },
   banner: { borderRadius: 12, padding: 11, marginBottom: 12, borderWidth: 1 },
+  accHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 12 },
   dot: { width: 9, height: 9, borderRadius: 5 },
 });

@@ -38,6 +38,8 @@ interface State {
   unreadChat: number;
   activeTab: string;
   consoleSeq: number;
+  collapsed: Record<string, boolean>;
+  setCollapsed: (key: string, v: boolean) => void;
 
   setSettings: (p: Partial<Settings>) => void;
   addDevice: (d: KnownDevice) => void;
@@ -86,6 +88,8 @@ export const useStore = create<State>()(
       unreadChat: 0,
       activeTab: 'status',
       consoleSeq: 0,
+      collapsed: {},
+      setCollapsed: (key, v) => set((s) => ({ collapsed: { ...s.collapsed, [key]: v } })),
 
       setSettings: (p) => set((s) => ({ settings: { ...s.settings, ...p } })),
       addDevice: (d) => set((s) => ({ devices: { ...s.devices, [d.id]: { ...s.devices[d.id], ...d } } })),
@@ -278,6 +282,7 @@ export const useStore = create<State>()(
         footprints: s.footprints,
         messages: s.messages.map((m) => ({ ...m, pending: false })),
         alerts: s.alerts,
+        collapsed: s.collapsed,
       }),
     },
   ),
