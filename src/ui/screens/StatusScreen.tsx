@@ -120,6 +120,7 @@ function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
 /** CS distance calibration: two nodes at a known distance, a couple of visits, one tap. */
 function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
+  const nav = useNavigation<any>();
   const v = l.vehicle;
   const h = v?.hello ?? null;
   const [trueM, setTrueM] = useState('1.00');
@@ -169,6 +170,7 @@ function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
             onPress={() => { const c = `CSCAL ${Number(trueM).toFixed(2)}`; void send(c); void connections.link(partner.deviceId)?.command(c); }} />
         ) : null}
         <Btn label="보정 초기화" ghost small danger disabled={!measures || busy || cal === 0} onPress={() => void send('CSCAL clear')} />
+        <Btn label="두 노드 골라서 보정 →" ghost small onPress={() => nav.navigate('더보기', { screen: 'CsCal' })} />
       </View>
     </Card>
   );

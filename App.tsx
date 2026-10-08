@@ -12,6 +12,7 @@ import ChatScreen from './src/ui/screens/ChatScreen';
 import SettingsScreen from './src/ui/screens/SettingsScreen';
 import DevicesScreen from './src/ui/screens/DevicesScreen';
 import ConsoleScreen from './src/ui/screens/ConsoleScreen';
+import CsCalScreen from './src/ui/screens/CsCalScreen';
 import { useStore } from './src/store/useStore';
 import { useTheme } from './src/ui/theme';
 import { initNotifications, AppStateRef } from './src/services/notifications';
@@ -31,6 +32,7 @@ function MoreStack() {
       <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: '설정' }} />
       <Stack.Screen name="Devices" component={DevicesScreen} options={{ title: '장치' }} />
       <Stack.Screen name="Console" component={ConsoleScreen} options={{ title: '콘솔' }} />
+      <Stack.Screen name="CsCal" component={CsCalScreen} options={{ title: 'CS 거리 보정' }} />
     </Stack.Navigator>
   );
 }
