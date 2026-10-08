@@ -174,7 +174,12 @@ class ConnectionManager {
     });
     s.link = link;
     const st = this.S();
-    const label = name ?? st.devices[id]?.name ?? id;
+    // A stored name wins over what BLE reports now: iOS hands back the cached GAP name
+    // ("ME25LS02 CS Initiator") or nothing, and that used to overwrite "PAGER-P10" on every
+    // reconnect. Only a missing / UUID-looking stored name is replaced.
+    const stored = st.devices[id]?.name;
+    const storedUseful = !!stored && stored !== id && !/^[0-9A-F-]{20,}$/i.test(stored);
+    const label = storedUseful ? stored! : (name && name !== id ? name : stored || id);
     st.addDevice({
       id, name: label, kind, autoConnect: st.devices[id]?.autoConnect ?? true,
       addedAt: st.devices[id]?.addedAt ?? Date.now(), lastConnectedAt: Date.now(),

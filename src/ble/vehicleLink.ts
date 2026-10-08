@@ -99,7 +99,15 @@ export class VehicleLink implements MeshLink {
       case 'hello':
         this.hello = m as VehicleHello;
         this.ev.log('json', raw, true);
-        useStore.getState().setLink(this.deviceId, { name: `${m.name || (m.kind === 'anchor' || m.kind === 'air' || m.kind === 'mask' ? '마스크 노드' : '차량 페이저')} · ${m.id}` });
+        {
+          const st0 = useStore.getState();
+          const mask = m.kind === 'anchor' || m.kind === 'air' || m.kind === 'mask' || (m.kind === undefined && !/^P0[1-9]$/.test(String(m.id)));
+          st0.setLink(this.deviceId, { name: `${m.name || (mask ? '마스크 노드' : '차량 페이저')} · ${m.id}` });
+          // The persisted device name is what the list shows while disconnected. Keep it the
+          // advertised form (PAGER-<id>), not whatever GAP name iOS happened to cache.
+          const d = st0.devices[this.deviceId];
+          if (d && d.name !== `PAGER-${m.id}`) st0.addDevice({ ...d, name: `PAGER-${m.id}`, selfNodeId: m.id });
+        }
         this.setVehicle({ hello: this.hello });
         // BLE v1.3: the phone is the node's clock. Once per hello (connect / id change).
         if (m.time) void this.send(`TIME ${Math.floor(Date.now() / 1000)}`).then(() => this.ev.log('sys', '시계 전송 (TIME)', true));
