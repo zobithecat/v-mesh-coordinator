@@ -129,6 +129,16 @@ function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
   const samePeer = visits.filter((c) => c.peer === peer);
   const measures = h?.cs === 'initiator' || h?.cs === 'dual';
   const cal = v?.status?.cscal ?? h?.cs_cal_cm ?? 0;
+  // Dual pair: the other node is connected too, measures, and has been measuring US.
+  const links = useStore((st2) => st2.links);
+  const partner = Object.values(links).find((l2) => {
+    if (l2.deviceId === l.deviceId || l2.state !== 'connected') return false;
+    const h2 = l2.vehicle?.hello;
+    if (!(h2?.cs === 'dual' || h2?.cs === 'initiator')) return false;
+    const mine = (l2.vehicle?.csVisits ?? []).filter((c) => now - c.at < 120_000 && c.peer === h?.id);
+    return mine.length >= 2;
+  });
+  const oldFw = h && h.cs_cal_cm === undefined;
   const send = async (cmd: string) => {
     setBusy(true);
     try { await connections.link(l.deviceId)?.command(cmd); } finally { setTimeout(() => setBusy(false), 800); }
@@ -137,9 +147,10 @@ function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
     <Card title="CS 거리 보정">
       <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18 }}>
         {measures
-          ? '이 노드와 짝 노드를 정확히 아래 거리만큼 떨어뜨리고, 측정(방문)이 2회 이상 들어온 뒤 확인을 누르세요. 최근 2분간 같은 피어에게 잰 raw ifft의 중앙값에서 참값을 뺀 값이 노드 NVS에 저장되고, 이후 모든 ifft·phase-slope에서 빠집니다.'
+          ? '이 노드와 짝 노드를 정확히 아래 거리만큼 떨어뜨리고, 측정(방문)이 2회 이상 들어온 뒤 확인을 누르세요. 최근 2분간 같은 피어에게 잰 raw ifft의 중앙값에서 참값을 뺀 값이 노드 NVS에 저장되고, 이후 모든 ifft·phase-slope에서 빠집니다. 듀얼 노드는 각자 자기 오프셋을 가지므로 양쪽 모두 보정합니다.'
           : '이 노드는 reflector라 거리를 재지 않습니다. 보정은 측정하는 쪽(initiator / dual)에 연결해서 하세요.'}
       </Text>
+      {oldFw ? <Text style={{ color: t.warn, fontSize: 12, marginTop: 6 }}>이 노드 펌웨어는 CSCAL을 모릅니다 (hello에 cs_cal_cm 없음). 보정 PR을 머지·플래시한 뒤 다시 하세요.</Text> : null}
       <KV rows={[
         ['현재 보정값', `${cal} cm${cal === 0 ? ' (없음)' : ''}`],
         ['최근 2분 방문', visits.length ? `${samePeer.length}회 · 피어 ${peer} · raw ${samePeer.map((c) => c.raw ?? c.ifft).filter((x) => x !== null).map((x) => (x as number).toFixed(2)).join(', ')} m` : '아직 없음'],
@@ -152,7 +163,11 @@ function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
         <View style={{ flex: 1 }} />
         <Btn label="확인 · 보정 저장" disabled={!measures || busy || samePeer.length < 2 || !(Number(trueM) >= 0.1)} onPress={() => void send(`CSCAL ${Number(trueM).toFixed(2)}`)} />
       </View>
-      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+        {partner ? (
+          <Btn label={`짝 노드 ${partner.vehicle?.hello?.id}도 같이 보정`} small disabled={busy || samePeer.length < 2 || !(Number(trueM) >= 0.1)}
+            onPress={() => { const c = `CSCAL ${Number(trueM).toFixed(2)}`; void send(c); void connections.link(partner.deviceId)?.command(c); }} />
+        ) : null}
         <Btn label="보정 초기화" ghost small danger disabled={!measures || busy || cal === 0} onPress={() => void send('CSCAL clear')} />
       </View>
     </Card>
