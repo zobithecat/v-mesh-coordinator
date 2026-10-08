@@ -102,6 +102,15 @@ export function parsePos(args: string): PosReport | null {
   };
 }
 
+// ---- !TM  (v1.25) ----
+// !TM\t<id>\t<epoch_s>\t<src>\t<age_s>\t<tz>
+export interface TimeReport { id: string; epochS: number | null; src: string; ageS: number | null; tz: string }
+export function parseTm(args: string): TimeReport | null {
+  const f = splitTabs(args, 4);
+  if (f.length < 2) return null;
+  return { id: f[0], epochS: num(f[1]), src: f[2] ?? '-', ageS: num(f[3]), tz: f[4] ?? '-' };
+}
+
 // ---- !RB  (v1.11) ----
 export interface RouterBeacon {
   caps: string;
@@ -188,7 +197,7 @@ export function battPct(mv: number): number {
 }
 
 /** Status-bearing L1 types whose args are worth keeping on the node row. */
-export const INFO_TYPES = new Set(['RB', 'RS', 'CAR', 'FS', 'CS', 'AIR', 'POS']);
+export const INFO_TYPES = new Set(['RB', 'RS', 'CAR', 'FS', 'CS', 'AIR', 'POS', 'TM']);
 
 /** Periodic beacon-class frames the console hides by default. */
 export const BEACON_TYPES = new Set(['RS', 'RB', 'CS']);

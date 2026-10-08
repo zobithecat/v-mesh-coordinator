@@ -82,6 +82,10 @@ export interface VehicleStatus {
   mesh?: boolean;
   phone_mtu?: number;
   pos?: { lat: number; lon: number; acc: number | null; age: number } | null; // what the node holds for !POS
+  time?: { epoch: number; src: string; age: number } | null; // node clock (BLE v1.3)
+  cscal?: number;
+  evac?: string | null;
+  tag?: boolean;
 }
 
 export interface VehicleHello {
@@ -104,10 +108,13 @@ export interface VehicleHello {
   cs?: 'dual' | 'initiator' | 'reflector' | 'none' | string;
   mesh?: number; // BLE mesh unicast address
   pos?: boolean; // accepts the POS verb (BLE v1.2)
+  time?: boolean; // accepts the TIME verb (BLE v1.3)
+  cs_cal_cm?: number; // stored CS distance calibration offset (BLE v1.3)
+  evac?: boolean;
 }
 
 /** One finished Channel Sounding visit (`t:"cs"`). */
-export interface CsVisit { peer: string; ifft: number | null; ps: number | null; rtt: number | null; at: number }
+export interface CsVisit { peer: string; ifft: number | null; ps: number | null; rtt: number | null; raw: number | null; at: number }
 
 export interface LinkInfo {
   deviceId: string;
@@ -116,7 +123,7 @@ export interface LinkInfo {
   name: string;
   lastError: string | null;
   tdeck?: TDeckStatus;
-  vehicle?: { hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number; lastCs?: CsVisit | null };
+  vehicle?: { hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number; lastCs?: CsVisit | null; csVisits?: CsVisit[]; lastCfg?: Record<string, unknown> | null };
   noteCount?: number;
 }
 

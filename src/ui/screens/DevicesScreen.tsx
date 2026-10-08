@@ -41,7 +41,7 @@ export default function DevicesScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={{ color: t.ink, fontWeight: '600' }}>{d.name}</Text>
                 <Text style={{ color: t.sub, fontSize: 12 }}>
-                  {l?.vehicle?.hello?.kind === 'air' ? '공기질/CS 노드' : kindLabel(d.kind)} · {on ? '연결됨' : l?.state === 'reconnecting' || l?.state === 'connecting' ? '연결 시도 중' : '끊김'}
+                  {l?.vehicle?.hello?.kind === 'air' ? '공기질/CS 노드' : l?.vehicle?.hello?.kind === 'anchor' ? 'CS 앵커 (ME25LS02)' : kindLabel(d.kind)} · {on ? '연결됨' : l?.state === 'reconnecting' || l?.state === 'connecting' ? '연결 시도 중' : '끊김'}
                   {d.lastConnectedAt ? ` · 마지막 ${new Date(d.lastConnectedAt).toLocaleString('ko-KR')}` : ''}
                 </Text>
                 <Text style={{ color: t.sub, fontSize: 10, fontFamily: t.mono }}>{d.id}</Text>

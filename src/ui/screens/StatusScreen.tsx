@@ -117,7 +117,49 @@ function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
   );
 }
 
-/** XIAO nRF54L15 combo node (hello.kind === 'air'): gas sensor, Channel Sounding, BLE mesh. */
+/** CS distance calibration: two nodes at a known distance, a couple of visits, one tap. */
+function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
+  const t = useTheme();
+  const v = l.vehicle;
+  const h = v?.hello ?? null;
+  const [trueM, setTrueM] = useState('1.00');
+  const [busy, setBusy] = useState(false);
+  const visits = (v?.csVisits ?? []).filter((c) => now - c.at < 120_000);
+  const peer = visits[0]?.peer;
+  const samePeer = visits.filter((c) => c.peer === peer);
+  const measures = h?.cs === 'initiator' || h?.cs === 'dual';
+  const cal = v?.status?.cscal ?? h?.cs_cal_cm ?? 0;
+  const send = async (cmd: string) => {
+    setBusy(true);
+    try { await connections.link(l.deviceId)?.command(cmd); } finally { setTimeout(() => setBusy(false), 800); }
+  };
+  return (
+    <Card title="CS 거리 보정">
+      <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18 }}>
+        {measures
+          ? '이 노드와 짝 노드를 정확히 아래 거리만큼 떨어뜨리고, 측정(방문)이 2회 이상 들어온 뒤 확인을 누르세요. 최근 2분간 같은 피어에게 잰 raw ifft의 중앙값에서 참값을 뺀 값이 노드 NVS에 저장되고, 이후 모든 ifft·phase-slope에서 빠집니다.'
+          : '이 노드는 reflector라 거리를 재지 않습니다. 보정은 측정하는 쪽(initiator / dual)에 연결해서 하세요.'}
+      </Text>
+      <KV rows={[
+        ['현재 보정값', `${cal} cm${cal === 0 ? ' (없음)' : ''}`],
+        ['최근 2분 방문', visits.length ? `${samePeer.length}회 · 피어 ${peer} · raw ${samePeer.map((c) => c.raw ?? c.ifft).filter((x) => x !== null).map((x) => (x as number).toFixed(2)).join(', ')} m` : '아직 없음'],
+      ]} />
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+        <Text style={{ color: t.sub, fontSize: 13 }}>실제 거리</Text>
+        <TextInput value={trueM} onChangeText={setTrueM} keyboardType="decimal-pad" placeholder="1.00" placeholderTextColor={t.sub}
+          style={[st.input, { flex: 0, width: 90, color: t.ink, backgroundColor: t.bg, borderColor: t.line, textAlign: 'center' }]} />
+        <Text style={{ color: t.sub, fontSize: 13 }}>m</Text>
+        <View style={{ flex: 1 }} />
+        <Btn label="확인 · 보정 저장" disabled={!measures || busy || samePeer.length < 2 || !(Number(trueM) >= 0.1)} onPress={() => void send(`CSCAL ${Number(trueM).toFixed(2)}`)} />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <Btn label="보정 초기화" ghost small danger disabled={!measures || busy || cal === 0} onPress={() => void send('CSCAL clear')} />
+      </View>
+    </Card>
+  );
+}
+
+/** Combo / anchor node (hello.kind 'air' | 'anchor'): gas (if any), Channel Sounding, mesh, clock. */
 function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
   const v = l.vehicle;
@@ -134,10 +176,11 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const gasState = gst[0] === 'R' ? '측정 중' : gst[0] === 'W' ? `예열 중${s?.gwarm ? ` · ${s.gwarm}초 남음` : ''}` : '센서 없음';
   const alarm = !!s?.galarm;
   const cs = v?.lastCs ?? null;
+  const hasGas = !!h?.gas;
   return (
     <>
       {alarm ? <Banner kind="hot" text={`CO ${fmt(s?.gco, 0)} ppm — 임계값 ${h?.co_warn ?? '?'} ppm 초과. 환기하세요.`} /> : null}
-      <Card title={`공기질${h?.gas && h.gas !== 'none' ? ` · ${h.gas}` : ''}`}>
+      {hasGas ? <Card title={`공기질${h?.gas && h.gas !== 'none' ? ` · ${h.gas}` : ''}`}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {[['CO ppm', fmt(s?.gco, 0), alarm], ['ratio', fmt(s?.gratio, 2), false], ['mV', fmt(s?.gmv, 0), false]].map(([k, val, hot], i) => (
             <View key={i} style={[st.metric, { backgroundColor: t.bg }]}>
@@ -150,16 +193,32 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
           <Btn label="깨끗한 공기 기준 재설정 (CAL)" ghost small onPress={() => connections.link(l.deviceId)?.command('CAL')} />
         </View>
-      </Card>
+      </Card> : null}
       <Card title={`Channel Sounding${h?.cs && h.cs !== 'none' ? ` · ${h.cs}` : ''}`}>
         <KV rows={[
           ['상태', s?.cs ?? '—'],
           ['CS 링크', s ? (s.cslink ? `연결됨${s.cspeer ? ` · ${s.cspeer}` : ''}` : '없음') : '—'],
-          ['마지막 거리 (ifft)', s?.csd != null ? `${fmt(s.csd, 2)} m` : '—'],
-          ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
+          ['마지막 거리 (ifft, 보정 후)', s?.csd != null ? `${fmt(s.csd, 2)} m` : '—'],
+          ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)}${cs.raw != null ? ` (raw ${fmt(cs.raw, 2)})` : ''} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
+          ...(h?.evac ? [['대피 유도 대상', s?.evac ? `${s.evac}` : '없음'] as [string, string]] : []),
         ]} />
+        {h?.evac ? (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            <Btn label={s?.tag ? '태그 모드 끄기' : '태그 모드 켜기'} ghost small onPress={() => connections.link(l.deviceId)?.command(`TAG ${s?.tag ? 'off' : 'on'}`)} />
+            {s?.evac ? <Btn label="대피 유도 해제" ghost small onPress={() => connections.link(l.deviceId)?.command('EVAC off')} /> : null}
+          </View>
+        ) : null}
       </Card>
-      <Card title="공기질 비콘 (!AIR)">
+      {h?.cs && h.cs !== 'none' ? <CsCalibration l={l} now={now} /> : null}
+      {h?.time ? (
+        <Card title="노드 시계 (!TM)">
+          <KV rows={[
+            ['노드가 가진 시각', s?.time ? `${new Date(s.time.epoch * 1000).toLocaleString('ko-KR')} · ${s.time.src === 'P' ? '폰' : s.time.src} · 동기 ${dur(s.time.age)} 전` : '아직 없음 (연결 시 자동 전송)'],
+          ]} />
+          <Btn label="지금 시계 전송" ghost small style={{ marginTop: 8 }} onPress={() => connections.link(l.deviceId)?.command(`TIME ${Math.floor(Date.now() / 1000)}`)} />
+        </Card>
+      ) : null}
+      {hasGas ? <Card title="공기질 비콘 (!AIR)">
         <KV rows={[
           ['송신 횟수', s ? `${s.bcn_n}회` : '—'],
           ['다음 비콘', s ? (s.bcn_in === null ? '—' : dur(s.bcn_in - drift)) : '—'],
@@ -169,7 +228,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           {v?.lastBeacon ? v.lastBeacon.replace(/\t/g, '  ⇥  ') : '아직 송신한 비콘이 없습니다'}
         </Text>
         <Btn label="지금 비콘 보내기" ghost small onPress={() => connections.link(l.deviceId)?.command('BCN')} />
-      </Card>
+      </Card> : null}
       <Card title="LoRa 링크">
         <KV rows={[
           ['메시', s ? (s.radio ? `SX1262 응답 없음 (${s.radio})` : s.link ? '수신 중' : '3분 넘게 조용함') : '—', s?.radio ? t.bad : undefined],
@@ -181,6 +240,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}${h.board ? ` · ${h.board}` : ''}` : '—'],
           ['BLE MTU', s?.phone_mtu ?? '—'],
         ]} />
+        {!hasGas ? <Btn label="HB 비콘 지금 보내기" ghost small style={{ marginTop: 8 }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
       </Card>
       <Card title="내 위치 공유 (!POS)">
         <KV rows={[
@@ -255,8 +315,8 @@ export default function StatusScreen() {
                 : <Btn label="연결" small onPress={() => connections.want(d.id)} />}
             </View>
             {connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
-            {connected && l?.kind === 'vehicle' && l.vehicle?.hello?.kind === 'air' ? <AirCard l={l} now={now} /> : null}
-            {connected && l?.kind === 'vehicle' && l.vehicle?.hello?.kind !== 'air' ? <VehicleCard l={l} now={now} /> : null}
+            {connected && l?.kind === 'vehicle' && (l.vehicle?.hello?.kind === 'air' || l.vehicle?.hello?.kind === 'anchor') ? <AirCard l={l} now={now} /> : null}
+            {connected && l?.kind === 'vehicle' && l.vehicle?.hello?.kind !== 'air' && l.vehicle?.hello?.kind !== 'anchor' ? <VehicleCard l={l} now={now} /> : null}
           </View>
         );
       })}

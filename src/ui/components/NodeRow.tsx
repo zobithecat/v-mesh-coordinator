@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { MeshNode } from '../../store/types';
 import { ROLE, ago, fmt, useTheme } from '../theme';
 import { Tag } from './Base';
-import { battPct, parseAir, parseCar, parseFS, parsePos, parseRB, parseRS, splitTabs } from '../../protocol/l1';
+import { battPct, parseAir, parseCar, parseFS, parsePos, parseRB, parseRS, parseTm, splitTabs } from '../../protocol/l1';
 
 export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: boolean; accent?: boolean }>; text: string } {
   const tags: Array<{ text: string; hot?: boolean; accent?: boolean }> = [];
@@ -43,6 +43,14 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
       if (ps.ageS !== null) bits.push(`fix ${ps.ageS}s 전`);
       if (ps.floor && ps.floor !== '-') bits.push(`${ps.floor}층`);
       text = bits.join(' · ');
+    }
+  } else if (n.infoType === 'TM') {
+    const tm = parseTm(n.info);
+    if (tm) {
+      tags.push({ text: '시각 보고' });
+      const srcName = tm.src === 'G' ? 'GNSS' : tm.src === 'N' ? 'NTP' : tm.src === 'P' ? '폰' : tm.src === 'R' ? '중계' : '미상';
+      const clock = tm.epochS !== null ? new Date(tm.epochS * 1000).toLocaleString('ko-KR') : '—';
+      text = `${clock} · ${srcName}${tm.ageS !== null ? ` · 동기 ${Math.round(tm.ageS / 60)}분 전` : ''}`;
     }
   } else if (n.infoType === 'RB') {
     const rb = parseRB(n.info);

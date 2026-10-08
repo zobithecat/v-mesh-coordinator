@@ -27,6 +27,8 @@ export class VehicleLink implements MeshLink {
   private beaconCount = 0;
   private lastBeacon: string | null = null;
   private lastCs: CsVisit | null = null;
+  private csVisits: CsVisit[] = [];
+  private lastCfg: Record<string, unknown> | null = null;
 
   constructor(readonly deviceId: string, private ev: LinkEvents) {}
 
@@ -87,7 +89,7 @@ export class VehicleLink implements MeshLink {
     const st = useStore.getState();
     const prev = st.links[this.deviceId]?.vehicle ?? { hello: null, status: null, lastBeacon: null, beaconCount: 0 };
     st.setLink(this.deviceId, {
-      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs },
+      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs, csVisits: this.csVisits, lastCfg: this.lastCfg },
     });
     this.ev.statusChanged();
   }
@@ -97,8 +99,10 @@ export class VehicleLink implements MeshLink {
       case 'hello':
         this.hello = m as VehicleHello;
         this.ev.log('json', raw, true);
-        useStore.getState().setLink(this.deviceId, { name: `${m.name || '차량 페이저'} · ${m.id}` });
+        useStore.getState().setLink(this.deviceId, { name: `${m.name || (m.kind === 'anchor' ? 'CS 앵커' : m.kind === 'air' ? '공기질 노드' : '차량 페이저')} · ${m.id}` });
         this.setVehicle({ hello: this.hello });
+        // BLE v1.3: the phone is the node's clock. Once per hello (connect / id change).
+        if (m.time) void this.send(`TIME ${Math.floor(Date.now() / 1000)}`).then(() => this.ev.log('sys', '시계 전송 (TIME)', true));
         // the pager itself is a mesh node too
         this.ev.nodeTouch(m.id, { name: m.name || '', lastType: 'HELLO', hops: 0 });
         break;
@@ -149,8 +153,9 @@ export class VehicleLink implements MeshLink {
         break;
       case 'cs':
         // one finished Channel Sounding visit (combo node): peer id + three distance estimates
-        this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, at: Date.now() };
-        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m · ps ${m.ps ?? '—'} m · rtt ${m.rtt ?? '—'} m`);
+        this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, raw: m.raw ?? null, at: Date.now() };
+        this.csVisits = [this.lastCs, ...this.csVisits].slice(0, 8);
+        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`);
         this.setVehicle({});
         break;
       case 'mesh': {
@@ -164,7 +169,10 @@ export class VehicleLink implements MeshLink {
         this.ev.log('err', `페이저: ${m.s}`);
         break;
       case 'cfg':
-        this.ev.log('sys', `노드 ID → ${m.node_id} (${m.applied === 'reboot' ? '재부팅 후 적용' : '즉시 적용'})`);
+        this.lastCfg = { ...m, at: Date.now() };
+        if (m.node_id) this.ev.log('sys', `노드 ID → ${m.node_id} (${m.applied === 'reboot' ? '재부팅 후 적용' : '즉시 적용'})`);
+        if (m.cs_cal_cm !== undefined) this.ev.log('sys', `CS 보정 저장: ${m.cs_cal_cm} cm (${m.samples}회, 피어 ${m.peer})`);
+        this.setVehicle({});
         break;
       default:
         this.ev.log('json', raw, true);

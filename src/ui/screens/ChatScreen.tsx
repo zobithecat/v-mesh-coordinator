@@ -61,7 +61,7 @@ export default function ChatScreen() {
   const connected = useMemo(() => Object.values(links).filter((l) => l.state === 'connected'), [links]);
   const target = connected.find((l) => l.deviceId === via) ?? connected[0] ?? null;
   const link = target ? connections.link(target.deviceId) : null;
-  const meshCapable = !!(target?.vehicle?.hello?.kind === 'air' && target.vehicle?.status?.mesh);
+  const meshCapable = !!(target?.vehicle?.hello?.kind === 'air' && target.vehicle?.status?.mesh); // anchors' mesh stub has no chat verb
   const useMesh = meshCapable && bleMesh;
   const max = useMesh ? 87 : link?.chatMaxBytes ?? 60;
   const bytes = utf8Len(text);
@@ -128,7 +128,7 @@ export default function ChatScreen() {
         <Btn label="전송" onPress={send} disabled={!target || !text.trim() || bytes > max} />
       </View>
       <Text style={{ color: err ? t.bad : t.sub, fontSize: 11, paddingHorizontal: 16, paddingBottom: 8 }}>
-        {err || (bytes ? `${bytes} / ${max} B${useMesh ? ' · BLE 메시 단일 PDU' : max > 60 ? ` · LoRa 패킷 ${Math.ceil(bytes / 60) + 2}개` : ' · 공중 ~0.3 s'}` : target ? `${target.kind === 'tdeck' ? 'T-Deck' : target.vehicle?.hello?.kind === 'air' ? '공기질 노드' : '차량 페이저'} 이름으로 ${useMesh ? 'BLE 메시' : 'LoRa 메시'}에 송신됩니다` : '')}
+        {err || (bytes ? `${bytes} / ${max} B${useMesh ? ' · BLE 메시 단일 PDU' : max > 60 ? ` · LoRa 패킷 ${Math.ceil(bytes / 60) + 2}개` : ' · 공중 ~0.3 s'}` : target ? `${target.kind === 'tdeck' ? 'T-Deck' : target.vehicle?.hello?.kind === 'air' ? '공기질 노드' : target.vehicle?.hello?.kind === 'anchor' ? 'CS 앵커' : '차량 페이저'} 이름으로 ${useMesh ? 'BLE 메시' : 'LoRa 메시'}에 송신됩니다` : '')}
       </Text>
     </KeyboardAvoidingView>
   );
