@@ -169,10 +169,16 @@ export class VehicleLink implements MeshLink {
       case 'mesh': {
         // BLE mesh group chat (combo node) — rendered in the chat tab, marked as mesh
         const ageS: number = m.age ?? 0;
+        // Our MMSG's fate (BLE_6_lora_combo-seeeed #5): {"dir":"ack","id":N,"from":"0x0011"} per
+        // receiving node, {"dir":"fail","id":N} once the 4 sends gave up. Live only, never replayed.
         if (m.dir === 'ack' || m.dir === 'rcpt' || m.ack === true) {
-          // a receipt for our last mesh message (the node retried until one came)
           useStore.getState().markSent(this.deviceId, 'mesh');
-          this.ev.log('sys', `메시 영수증${m.from ? ` ← ${m.from}` : ''}`, true);
+          this.ev.log('sys', `메시 영수증${m.from ? ` ← ${m.from}` : ''}${m.id !== undefined ? ` (#${m.id})` : ''}`, true);
+          break;
+        }
+        if (m.dir === 'fail') {
+          useStore.getState().markFailedPending(this.deviceId, 'mesh');
+          this.ev.log('err', `메시 도달 실패${m.id !== undefined ? ` (#${m.id})` : ''} — 재전송 4회 후 영수증 없음`);
           break;
         }
         if (m.dir === 'tx') { if (ageS > 0) this.ev.log('sys', `(기록) 메시 송신: ${m.text}`, true); break; }

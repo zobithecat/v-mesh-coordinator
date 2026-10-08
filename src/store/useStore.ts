@@ -63,6 +63,8 @@ interface State {
   addMessage: (m: ChatMessage) => void;
   markSent: (via: string, kind?: 'lora' | 'mesh') => void;
   markFailed: (id: string) => void;
+  /** The node gave up on the pending mesh message sent through `via` (dir:"fail"). */
+  markFailedPending: (via: string, kind: 'lora' | 'mesh') => void;
   clearChat: () => void;
   setUnreadChat: (n: number) => void;
   setActiveTab: (t: string) => void;
@@ -233,6 +235,14 @@ export const useStore = create<State>()(
           if (idx < 0) return {};
           const messages = s.messages.slice();
           messages[idx] = { ...messages[idx], pending: false, failed: false };
+          return { messages };
+        }),
+      markFailedPending: (via, kind) =>
+        set((s) => {
+          const idx = s.messages.findIndex((m) => m.pending && m.via === via && (m.kind ?? 'lora') === kind);
+          if (idx < 0) return {};
+          const messages = s.messages.slice();
+          messages[idx] = { ...messages[idx], pending: false, failed: true };
           return { messages };
         }),
       markFailed: (id) =>
