@@ -48,7 +48,7 @@ export default function SettingsScreen() {
         <Row label="BLE 연결 / 끊김" value={s.notifyLink} onChange={toggle('notifyLink')} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.line }}>
           <Text style={{ color: t.ink, flex: 1 }}>끊김 판정 시간</Text>
-          {[2, 5, 10].map((m) => (
+          {[2, 3, 5, 10].map((m) => (
             <Btn key={m} label={`${m}분`} small ghost={s.lostAfterMin !== m} onPress={() => set({ lostAfterMin: m })} />
           ))}
         </View>
