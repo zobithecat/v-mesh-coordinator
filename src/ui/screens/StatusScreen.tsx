@@ -7,7 +7,7 @@ import { Accordion, Banner, Btn, Card, Dot, Empty, KV, Pill } from '../component
 import { dur, fmt, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
 import { battPct } from '../../protocol/l1';
-import { isMaskNode } from '../kind';
+import { isMaskLink } from '../kind';
 
 function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now());
@@ -347,8 +347,8 @@ export default function StatusScreen() {
                 : <Btn label="연결" small onPress={() => connections.want(d.id)} />}
             </Pressable>
             {open && connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
-            {open && connected && l?.kind === 'vehicle' && isMaskNode(l.vehicle?.hello) ? <AirCard l={l} now={now} /> : null}
-            {open && connected && l?.kind === 'vehicle' && !isMaskNode(l.vehicle?.hello) ? <VehicleCard l={l} now={now} /> : null}
+            {open && connected && l?.kind === 'vehicle' && isMaskLink(l, d) ? <AirCard l={l} now={now} /> : null}
+            {open && connected && l?.kind === 'vehicle' && !isMaskLink(l, d) ? <VehicleCard l={l} now={now} /> : null}
           </View>
         );
       })}

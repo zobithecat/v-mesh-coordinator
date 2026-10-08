@@ -1,4 +1,4 @@
-import { VehicleHello } from '../store/types';
+import { KnownDevice, LinkInfo, VehicleHello, VehicleStatus } from '../store/types';
 
 /**
  * Every nRF54L15 board (P10/P11 ME25LS02, P50 XIAO) is a mask node; the car pagers are P01–P09.
@@ -8,6 +8,20 @@ import { VehicleHello } from '../store/types';
 export const isVehicleId = (id?: string | null) => !!id && /^P0[1-9]$/.test(id);
 export const isMaskNode = (h?: VehicleHello | null) =>
   !!h && (h.kind === 'air' || h.kind === 'anchor' || h.kind === 'mask' || (h.kind === undefined && !isVehicleId(h.id)));
+
+/**
+ * Same question for a whole link, with fallbacks for when hello has not arrived (or did not
+ * parse): the status keys only a mask node sends, then the id the device name carries.
+ */
+export function isMaskLink(l: LinkInfo | undefined, d?: KnownDevice): boolean {
+  const h = l?.vehicle?.hello;
+  if (h) return isMaskNode(h);
+  const s: VehicleStatus | null | undefined = l?.vehicle?.status;
+  if (s && (s.cs !== undefined || s.gst !== undefined || s.cslink !== undefined || s.phone_mtu !== undefined)) return true;
+  const id = d?.selfNodeId ?? /^PAGER-([A-Z][0-9A-F]{2})$/.exec(d?.name ?? '')?.[1] ?? null;
+  if (id) return !isVehicleId(id);
+  return false;
+}
 export function nodeKindLabel(h?: VehicleHello | null, fallback = '차량 페이저'): string {
   if (!h) return fallback;
   if (isMaskNode(h)) return `마스크 노드${h.board ? ` · ${h.board}` : ''}`;

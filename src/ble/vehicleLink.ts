@@ -45,7 +45,7 @@ export class VehicleLink implements MeshLink {
           const line = this.lineBuf.slice(0, nl);
           this.lineBuf = this.lineBuf.slice(nl + 1);
           if (!line) continue;
-          try { this.handle(JSON.parse(line), line); } catch (e) { this.ev.log('err', `bad line: ${line}`); }
+          try { this.handle(JSON.parse(line), line); } catch (e: any) { this.ev.log('err', `JSON 파싱 실패 (${e?.message ?? e}): ${line.slice(0, 200)}`); }
         }
       }),
     );
