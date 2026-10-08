@@ -59,7 +59,8 @@ interface State {
   clearFootprints: (id?: string) => void;
 
   addMessage: (m: ChatMessage) => void;
-  markSent: (via: string) => void;
+  markSent: (via: string, kind?: 'lora' | 'mesh') => void;
+  markFailed: (id: string) => void;
   clearChat: () => void;
   setUnreadChat: (n: number) => void;
   setActiveTab: (t: string) => void;
@@ -222,12 +223,20 @@ export const useStore = create<State>()(
           const unread = m.dir === 'rx' && s.activeTab !== 'chat' ? s.unreadChat + 1 : s.unreadChat;
           return { messages, unreadChat: unread };
         }),
-      markSent: (via) =>
+      markSent: (via, kind) =>
         set((s) => {
-          const idx = s.messages.findIndex((m) => m.pending && m.via === via);
+          const idx = s.messages.findIndex((m) => m.pending && m.via === via && (kind ? (m.kind ?? 'lora') === kind : true));
           if (idx < 0) return {};
           const messages = s.messages.slice();
-          messages[idx] = { ...messages[idx], pending: false };
+          messages[idx] = { ...messages[idx], pending: false, failed: false };
+          return { messages };
+        }),
+      markFailed: (id) =>
+        set((s) => {
+          const idx = s.messages.findIndex((m) => m.id === id);
+          if (idx < 0 || !s.messages[idx].pending) return {};
+          const messages = s.messages.slice();
+          messages[idx] = { ...messages[idx], pending: false, failed: true };
           return { messages };
         }),
       clearChat: () => set({ messages: [], unreadChat: 0 }),

@@ -162,6 +162,9 @@ export interface ChatMessage {
   partial: boolean;
   pending: boolean;
   via: string;
+  /** Mesh chat: the node retransmits until a receipt arrives (≈ 1 min). */
+  kind?: 'lora' | 'mesh';
+  failed?: boolean; // no receipt within the retry window
 }
 
 export interface AlertItem {

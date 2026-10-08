@@ -16,12 +16,15 @@ function Bubble({ m, t }: { m: ChatMessage; t: ReturnType<typeof useTheme> }) {
     <View style={[s.msg, tx ? { alignSelf: 'flex-end', backgroundColor: t.bubbleTx, borderBottomRightRadius: 5 } : { alignSelf: 'flex-start', backgroundColor: t.bubbleRx, borderBottomLeftRadius: 5 }]}>
       {!tx ? (
         <Text style={{ fontSize: 11, opacity: 0.7, color: t.ink, marginBottom: 2 }}>
-          {m.fromName ? `${m.fromName} · ${m.from}` : m.from}{m.rssi !== null ? ` · ${m.rssi} dBm` : ''}{hop ? ` · ${hop}` : ''}
+          {m.fromName ? (m.from && m.from !== '?' ? `${m.fromName} · ${m.from}` : m.fromName) : m.from === '?' ? '발신자 미상' : m.from}{m.rssi !== null ? ` · ${m.rssi} dBm` : ''}{hop ? ` · ${hop}` : ''}
         </Text>
       ) : null}
       <Text style={{ color: tx ? t.bubbleTxInk : t.ink, fontSize: 15 }}>{m.text}</Text>
       <Text style={{ fontSize: 10.5, opacity: 0.65, marginTop: 3, color: tx ? t.bubbleTxInk : t.ink }}>
-        {hhmm(m.at)}{m.partial ? ' · 일부만 수신됨(잘림)' : ''}{tx ? (m.pending ? ' · 전송 중…' : ' · 전송됨') : ''}
+        {hhmm(m.at)}{m.partial ? ' · 일부만 수신됨(잘림)' : ''}
+        {tx ? (m.kind === 'mesh'
+          ? (m.pending ? ' · 영수증 대기…' : m.failed ? ' · 도달 안 됨 (1분 내 영수증 없음)' : ' · 도달 확인')
+          : (m.pending ? ' · 전송 중…' : ' · 전송됨')) : ''}
       </Text>
     </View>
   );
@@ -72,6 +75,8 @@ export default function ChatScreen() {
     const tt = text.trim();
     if (!tt || !target) return;
     setErr('');
+    // mesh rule (fw 2026-10-07): ≤ 87 B UTF-8, no emoji (LoRa / dashboard log convention)
+    if (useMesh && /\p{Extended_Pictographic}/u.test(tt)) { setErr('BLE 메시 채팅엔 이모지를 넣지 않습니다'); return; }
     try {
       if (useMesh) await connections.sendMeshChat(target.deviceId, tt);
       else await connections.sendChat(target.deviceId, tt);

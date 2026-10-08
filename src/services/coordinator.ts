@@ -127,7 +127,7 @@ export function makeLinkEvents(deviceId: string, linkName: () => string, selfNod
       if (!known && !info.ageS) notify.alert(a);
     },
 
-    txDone: () => S().markSent(deviceId),
+    txDone: () => S().markSent(deviceId, 'lora'),
     statusChanged: () => {
       void deadman.linkAlive(deviceId, linkName());
       void trackGatewayPosition(deviceId, selfNodeIdOf());

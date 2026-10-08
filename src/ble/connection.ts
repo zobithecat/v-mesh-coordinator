@@ -228,7 +228,7 @@ class ConnectionManager {
     const st = this.S();
     st.addMessage({
       id: `tx-${Date.now()}`, dir: 'tx', from: 'me', fromName: null, text, rssi: null, snr: null, hops: 0,
-      at: Date.now(), partial: false, pending: true, via: deviceId,
+      at: Date.now(), partial: false, pending: true, via: deviceId, kind: 'lora',
     });
     try {
       await link.sendChat(text);
@@ -245,12 +245,15 @@ class ConnectionManager {
     const link = this.link(deviceId);
     if (!link) throw new Error('연결된 장치가 없습니다');
     const st = this.S();
+    const id = `tx-${Date.now()}`;
     st.addMessage({
-      id: `tx-${Date.now()}`, dir: 'tx', from: 'me', fromName: null, text: `[BLE메시] ${text}`, rssi: null, snr: null, hops: 0,
-      at: Date.now(), partial: false, pending: false, via: deviceId,
+      id, dir: 'tx', from: 'me', fromName: null, text: `[BLE메시] ${text}`, rssi: null, snr: null, hops: 0,
+      at: Date.now(), partial: false, pending: true, via: deviceId, kind: 'mesh',
     });
     await link.command('MMSG ' + text.replace(/\n/g, ' '));
     st.log({ via: deviceId, cls: 'me', text: `(BLE 메시) ${text}`, hidden: false });
+    // The node resends until a receipt arrives, up to ~1 min (fw 2026-10-07). No receipt → say so.
+    setTimeout(() => useStore.getState().markFailed(id), 70_000);
   }
 
   tick(): void { for (const l of this.connectedLinks()) l.tick(); }

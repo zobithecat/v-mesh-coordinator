@@ -161,6 +161,12 @@ export class VehicleLink implements MeshLink {
       case 'mesh': {
         // BLE mesh group chat (combo node) — rendered in the chat tab, marked as mesh
         const ageS: number = m.age ?? 0;
+        if (m.dir === 'ack' || m.dir === 'rcpt' || m.ack === true) {
+          // a receipt for our last mesh message (the node retried until one came)
+          useStore.getState().markSent(this.deviceId, 'mesh');
+          this.ev.log('sys', `메시 영수증${m.from ? ` ← ${m.from}` : ''}`, true);
+          break;
+        }
         if (m.dir === 'tx') { if (ageS > 0) this.ev.log('sys', `(기록) 메시 송신: ${m.text}`, true); break; }
         this.ev.message(`[BLE메시] ${m.text}`, { src: String(m.from ?? 'mesh'), rssi: null, snr: null, ttl: 0, hops: 0, partial: false, ageS });
         break;
