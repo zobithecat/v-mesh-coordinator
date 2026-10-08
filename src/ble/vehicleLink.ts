@@ -99,7 +99,7 @@ export class VehicleLink implements MeshLink {
       case 'hello':
         this.hello = m as VehicleHello;
         this.ev.log('json', raw, true);
-        useStore.getState().setLink(this.deviceId, { name: `${m.name || (m.kind === 'anchor' ? 'CS 앵커' : m.kind === 'air' ? '공기질 노드' : '차량 페이저')} · ${m.id}` });
+        useStore.getState().setLink(this.deviceId, { name: `${m.name || (m.kind === 'anchor' || m.kind === 'air' || m.kind === 'mask' ? '마스크 노드' : '차량 페이저')} · ${m.id}` });
         this.setVehicle({ hello: this.hello });
         // BLE v1.3: the phone is the node's clock. Once per hello (connect / id change).
         if (m.time) void this.send(`TIME ${Math.floor(Date.now() / 1000)}`).then(() => this.ev.log('sys', '시계 전송 (TIME)', true));

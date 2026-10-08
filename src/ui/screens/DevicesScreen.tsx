@@ -7,7 +7,7 @@ import { connections } from '../../ble/connection';
 import { DeviceKind } from '../../store/types';
 
 interface Found { id: string; name: string; kind: DeviceKind; rssi: number | null }
-const kindLabel = (k: DeviceKind) => (k === 'tdeck' ? 'T-Deck 게이트웨이' : k === 'vehicle' ? 'Profile B 노드 (페이저 / 앵커 / 콤보)' : '알 수 없음');
+const kindLabel = (k: DeviceKind) => (k === 'tdeck' ? 'T-Deck 게이트웨이' : k === 'vehicle' ? 'Profile B 노드 (마스크 노드 / 차량 페이저)' : '알 수 없음');
 
 export default function DevicesScreen() {
   const t = useTheme();
@@ -41,7 +41,7 @@ export default function DevicesScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={{ color: t.ink, fontWeight: '600' }}>{d.name}</Text>
                 <Text style={{ color: t.sub, fontSize: 12 }}>
-                  {l?.vehicle?.hello?.kind === 'air' ? '공기질/CS 노드' : l?.vehicle?.hello?.kind === 'anchor' ? 'CS 앵커 (ME25LS02)' : kindLabel(d.kind)} · {on ? '연결됨' : l?.state === 'reconnecting' || l?.state === 'connecting' ? '연결 시도 중' : '끊김'}
+                  {l?.vehicle?.hello?.kind === 'air' || l?.vehicle?.hello?.kind === 'anchor' ? `마스크 노드${l?.vehicle?.hello?.board ? ` (${l.vehicle.hello.board})` : ''}` : kindLabel(d.kind)} · {on ? '연결됨' : l?.state === 'reconnecting' || l?.state === 'connecting' ? '연결 시도 중' : '끊김'}
                   {d.lastConnectedAt ? ` · 마지막 ${new Date(d.lastConnectedAt).toLocaleString('ko-KR')}` : ''}
                 </Text>
                 <Text style={{ color: t.sub, fontSize: 10, fontFamily: t.mono }}>{d.id}</Text>

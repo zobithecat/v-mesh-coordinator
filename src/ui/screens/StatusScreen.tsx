@@ -7,6 +7,7 @@ import { Banner, Btn, Card, Dot, Empty, KV, Pill } from '../components/Base';
 import { dur, fmt, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
 import { battPct } from '../../protocol/l1';
+import { isMaskNode } from '../kind';
 
 function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now());
@@ -176,7 +177,7 @@ function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
   );
 }
 
-/** Combo / anchor node (hello.kind 'air' | 'anchor'): gas (if any), Channel Sounding, mesh, clock. */
+/** Mask node (nRF54L15: hello.kind 'air' | 'anchor'): gas (if any), Channel Sounding, mesh, clock. */
 function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
   const v = l.vehicle;
@@ -332,8 +333,8 @@ export default function StatusScreen() {
                 : <Btn label="연결" small onPress={() => connections.want(d.id)} />}
             </View>
             {connected && l?.kind === 'tdeck' ? <TDeckCard l={l} /> : null}
-            {connected && l?.kind === 'vehicle' && (l.vehicle?.hello?.kind === 'air' || l.vehicle?.hello?.kind === 'anchor') ? <AirCard l={l} now={now} /> : null}
-            {connected && l?.kind === 'vehicle' && l.vehicle?.hello?.kind !== 'air' && l.vehicle?.hello?.kind !== 'anchor' ? <VehicleCard l={l} now={now} /> : null}
+            {connected && l?.kind === 'vehicle' && isMaskNode(l.vehicle?.hello) ? <AirCard l={l} now={now} /> : null}
+            {connected && l?.kind === 'vehicle' && !isMaskNode(l.vehicle?.hello) ? <VehicleCard l={l} now={now} /> : null}
           </View>
         );
       })}

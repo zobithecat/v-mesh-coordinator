@@ -65,7 +65,7 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
     tags.push({ text: '팬' });
     text = `duty ${fs.duty ?? '—'} · ${fs.rpm ?? '—'} rpm`;
   } else if (n.infoType === 'CS') {
-    tags.push({ text: 'CS 앵커' });
+    tags.push({ text: '마스크 노드 · CS' });
     const rest = splitTabs(n.info, 1)[1] ?? '';
     // "ifft=1.17m ps=1.7m rtt=12m peer=P12" (bare or tab-separated) → "P12까지 1.17 m"
     const ifft = /ifft=([-\d.]+)/.exec(rest)?.[1];
@@ -76,7 +76,7 @@ export function describeNode(n: MeshNode): { tags: Array<{ text: string; hot?: b
 }
 
 export function nodeTitle(n: MeshNode): string {
-  return n.name || (n.infoType === 'RB' ? '엣지 라우터' : n.infoType === 'AIR' ? '공기질 노드' : ROLE[n.id[0]]) || n.id;
+  return n.name || (n.infoType === 'RB' ? '엣지 라우터' : n.infoType === 'AIR' || n.infoType === 'CS' ? '마스크 노드' : ROLE[n.id[0]]) || n.id;
 }
 
 export function NodeRow({ n, now }: { n: MeshNode; now: number }) {
