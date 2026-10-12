@@ -42,7 +42,8 @@ async function schedule(id: string, channel: string, at: number, title: string, 
 export const deadman = {
   /** Call on every BLE event from a link: the link is alive, push its alarm out. */
   async linkAlive(deviceId: string, name: string): Promise<void> {
-    if (!useStore.getState().settings.notifyLink) return;
+    const st = useStore.getState();
+    if (!st.settings.notifyLink || st.settings.fieldMode) return;
     const want = Date.now() + LINK_GRACE_MS;
     const cur = linkFire.get(deviceId) ?? 0;
     if (want - cur < RESCHEDULE_SLACK_MS && cur > Date.now()) return;
@@ -64,7 +65,8 @@ export const deadman = {
     const st = useStore.getState();
     if (!st.settings.notifyNodeLost) return;
     const limit = Math.max(1, st.settings.lostAfterMin) * 60_000;
-    const online = Object.values(st.nodes).filter((n) => n.online);
+    // field mode / a running test: nothing is "lost", the operator is holding the radios
+    const online = st.settings.fieldMode || st.activeRunId ? [] : Object.values(st.nodes).filter((n) => n.online);
     if (online.length === 0) {
       if (nodesFire) { nodesFire = 0; nodesKey = ''; try { await notifee.cancelTriggerNotification(NODES_ID); } catch { /* none */ } }
       return;

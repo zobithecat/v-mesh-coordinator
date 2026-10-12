@@ -12,6 +12,8 @@ export { haversineM, fmtDist };
 export const FOOT_MIN_MOVE_M = 50;
 export const FOOT_MIN_GAP_MS = 5 * 60_000;
 export const FOOT_MAX_PER_NODE = 600;
+/** During a field-test run every frame is a sample (no distance / time thinning), with a higher cap. */
+export const FOOT_MAX_PER_NODE_RUN = 3000;
 
 const inflight = new Set<string>();
 
@@ -20,16 +22,17 @@ export async function recordFootprint(nodeId: string, hops: number, type: string
   if (ageS > 60) return; // a replayed history row was not heard *here*
   const st = useStore.getState();
   if (Object.values(st.devices).some((d) => d.selfNodeId === nodeId)) return; // the gateway rides with the phone
+  const inRun = !!st.activeRunId;
   const prev = st.footprints[nodeId];
   const last = prev && prev.length ? prev[prev.length - 1] : null;
   const now = Date.now();
-  if (last && now - last.at < 15_000) return; // never more than one lookup per 15 s per node
+  if (last && now - last.at < (inRun ? 1000 : 15_000)) return; // never more than one lookup per 15 s per node (1 s in a run)
   if (inflight.has(nodeId)) return;
   inflight.add(nodeId);
   try {
     const pos = await positionForPin();
     if (!pos) return;
-    if (last) {
+    if (last && !inRun) {
       const moved = haversineM(last.lat, last.lon, pos.lat, pos.lon);
       if (moved < FOOT_MIN_MOVE_M && now - last.at < FOOT_MIN_GAP_MS) {
         // same spot, recently: just note that we are still hearing it here
@@ -38,7 +41,7 @@ export async function recordFootprint(nodeId: string, hops: number, type: string
       }
     }
     const sample: FootSample = { at: now, lat: pos.lat, lon: pos.lon, hops, type, via };
-    useStore.getState().addFootprint(nodeId, sample);
+    useStore.getState().addFootprint(nodeId, sample, inRun ? FOOT_MAX_PER_NODE_RUN : FOOT_MAX_PER_NODE);
   } finally {
     inflight.delete(nodeId);
   }
