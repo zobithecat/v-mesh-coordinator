@@ -4,11 +4,13 @@ import { useStore } from '../store/useStore';
 import { notify } from './notifications';
 import { positionForPin, posVerb } from './location';
 import { connections } from '../ble/connection';
-import { parseAL, parsePos, parseRB } from '../protocol/l1';
+import { parseAL, parsePos, parseRB, parseTx } from '../protocol/l1';
 import { splitSenderPrefix } from '../protocol/mesh';
-import { AlertItem, ChatMessage } from '../store/types';
+import { haversineM } from '../protocol/geo';
+import { AlertItem, ChatMessage, RxSample } from '../store/types';
 import { deadman } from './deadman';
 import { recordFootprint } from './footprint';
+import { proximity } from './proximity';
 
 let msgSeq = 0;
 const newId = (p: string) => `${p}-${Date.now()}-${++msgSeq}`;
@@ -75,6 +77,7 @@ export function makeLinkEvents(deviceId: string, linkName: () => string, selfNod
       }
       void deadman.nodesChanged();
       void recordFootprint(id, p.hops ?? -1, p.lastType ?? '', deviceId, p.ageS ?? 0);
+      proximity.onFrame(id, p.rssi, p.ageS ?? 0);
       // a router beacon carries its own position — the one case we pin something other than ourselves
       if (p.infoType === 'RB' && p.info) {
         const rb = parseRB(p.info);
@@ -103,6 +106,30 @@ export function makeLinkEvents(deviceId: string, linkName: () => string, selfNod
       }
       const { name, body } = splitSenderPrefix(text);
       const at = info.ageS ? Date.now() - info.ageS * 1000 : Date.now();
+      // Field-test probe: an L1-shaped "!TX" line travelling as a chat body (see runner.ts for
+      // why). Never chat; a packet-log row while a run is active, a console line otherwise.
+      // A pager replays recent history on reconnect, so a BLE gap during a run is filled in
+      // here too (age > 0, addRx dedups the replay against what we already hold).
+      if (body.startsWith('!TX\t') || body === '!TX') {
+        const probe = parseTx(body.slice(4));
+        S().log({ via: deviceId, cls: 'L1', text: `${info.src} ${body}`, hidden: true });
+        if (!probe) { S().log({ via: deviceId, cls: 'err', text: `!TX 파싱 실패 (${info.src}): ${body.slice(0, 80)}`, hidden: false }); return; }
+        proximity.onFrame(info.src, info.rssi, info.ageS ?? 0);
+        if (!S().activeRunId) return;
+        void (async () => {
+          const pos = await positionForPin();
+          const txLat = probe.lat; const txLon = probe.lon;
+          const rxLat = pos?.lat ?? null; const rxLon = pos?.lon ?? null;
+          const distM = txLat !== null && txLon !== null && rxLat !== null && rxLon !== null ? Math.round(haversineM(txLat, txLon, rxLat, rxLon)) : null;
+          const s: RxSample = {
+            run: probe.run, seq: probe.seq, txTs: probe.ts ?? 0, rxAt: at, rssi: info.rssi, snr: info.snr, hops: info.hops,
+            txLat, txLon, rxLat, rxLon, distM, via: deviceId,
+          };
+          const r = S().addRx(s);
+          if (r === 'dup') S().log({ via: deviceId, cls: 'dup', text: `!TX ${probe.run} #${probe.seq} 중복`, hidden: true });
+        })();
+        return;
+      }
       const m: ChatMessage = {
         id: newId('rx'), dir: 'rx', from: info.src, fromName: name, text: body, rssi: info.rssi, snr: info.snr,
         hops: info.hops, at, partial: info.partial, pending: false, via: deviceId,

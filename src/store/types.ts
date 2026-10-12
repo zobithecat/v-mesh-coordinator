@@ -128,7 +128,12 @@ export interface LinkInfo {
   name: string;
   lastError: string | null;
   tdeck?: TDeckStatus;
-  vehicle?: { hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number; lastCs?: CsVisit | null; csVisits?: CsVisit[]; lastCfg?: Record<string, unknown> | null };
+  vehicle?: {
+    hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number;
+    lastCs?: CsVisit | null; csVisits?: CsVisit[]; lastCfg?: Record<string, unknown> | null;
+    /** The node's last `err` reply (a verb it does not know, a full queue…), for the UI to react to. */
+    lastCmdErr?: { s: string; at: number } | null;
+  };
   noteCount?: number;
 }
 
@@ -195,6 +200,37 @@ export interface ConsoleLine {
   hidden: boolean; // beacon-class, hidden unless "show beacons"
 }
 
+// ---- Field-test run mode ----
+export type RunRole = 'tx' | 'relay' | 'gw' | 'observer';
+
+export interface Run {
+  id: string; // [A-Za-z0-9]{1,8}, goes on the air in every !TX
+  startedAt: number;
+  endedAt?: number;
+  role: RunRole;
+  via: string; // deviceId of the link this phone used
+  plan: { count: number; intervalMs: number; sizeB: number; pwrDbm: number | null };
+  ntpOffsetMs: number | null; // server − phone clock, measured once at start (null = no network)
+  note: string; // site · weather · antenna height … free text
+}
+
+/** One received !TX probe. */
+export interface RxSample {
+  run: string; seq: number; txTs: number; rxAt: number;
+  rssi: number | null; snr: number | null; hops: number;
+  txLat: number | null; txLon: number | null;
+  rxLat: number | null; rxLon: number | null; distM: number | null;
+  via: string;
+}
+
+export interface RunMarker { run: string; at: number; kind: 'relay_off' | 'relay_on' | 'recovered' | 'note'; text?: string }
+
+/** Live state of the sender while a tx run is going (not persisted). */
+export interface TxState { runId: string; seq: number; sent: number; errors: number; lastErr: string | null; nextAt: number | null; lineBytes: number }
+
+/** Geiger-style proximity beep: silent at/below farDbm, fastest at/above nearDbm, linear between. */
+export interface GwBeep { enabled: boolean; nodeId: string | null; farDbm: number; nearDbm: number }
+
 export interface Settings {
   notifyNewNode: boolean;
   notifyNodeLost: boolean;
@@ -208,6 +244,10 @@ export interface Settings {
   keepAwakeInForeground: boolean;
   /** Hand the phone's fix to connected nodes that take POS (so they beacon !POS). Off by default: it puts you on an open channel. */
   sharePosition: boolean;
+  /** Field test: hide the chat tab, no !AL banner, no dead-man alarms. */
+  fieldMode: boolean;
+  /** One beep + vibration when a chosen node's direct RSSI climbs past rssiOn (re-armed below rssiOff). */
+  gwBeep: GwBeep;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -222,4 +262,6 @@ export const DEFAULT_SETTINGS: Settings = {
   pinNewNodes: true,
   keepAwakeInForeground: false,
   sharePosition: false,
+  fieldMode: false,
+  gwBeep: { enabled: false, nodeId: null, farDbm: -100, nearDbm: -55 },
 };

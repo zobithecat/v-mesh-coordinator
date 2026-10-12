@@ -18,7 +18,9 @@ export function checkLostNodes(now = Date.now()): string[] {
     if (!n.online) continue;
     if (now - n.lastSeen > limit) {
       st.markNodeLost(n.id, now);
-      notify.nodeLost(n, st.settings.lostAfterMin);
+      // a field-test run (or field mode) turns a lost node into a log line, not a push
+      if (st.activeRunId || st.settings.fieldMode) st.log({ via: 'app', cls: 'sys', text: `[런] 노드 ${n.id} ${st.settings.lostAfterMin}분 무음 — 알림 억제`, hidden: false });
+      else notify.nodeLost(n, st.settings.lostAfterMin);
       lost.push(n.id);
     }
   }

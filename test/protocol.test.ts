@@ -113,3 +113,49 @@ test('geo: 신논현역 → 논현역 ≈ 0.95 km', () => {
   assert.equal(fmtDist(1500), '1.50 km');
   assert.equal(fmtDist(42.4), '42 m');
 });
+
+import { parseTx, formatTx } from '../src/protocol/l1';
+import { pdr, recoveryTimes, recoveryStats } from '../src/protocol/pdr';
+test('!TX probe: round trip, missing fields, bad seq', () => {
+  const line = formatTx({ run: 'R1012A', seq: 7, ts: 1760000000, lat: 37.87654, lon: 127.12345, pwr: 14 });
+  assert.equal(line, '!TX\tR1012A\t7\t1760000000\t37.87654\t127.12345\t14');
+  assert.ok(utf8Encode(line).length + '[P50] '.length <= 60, 'one 60 B chunk with a short sender prefix');
+  const p = parseTx(line.slice(4));
+  assert.deepEqual(p, { run: 'R1012A', seq: 7, ts: 1760000000, lat: 37.87654, lon: 127.12345, pwr: 14 });
+  // no fix, no power: empty fields → null
+  assert.deepEqual(parseTx('R1\t1\t1760000000\t\t\t'), { run: 'R1', seq: 1, ts: 1760000000, lat: null, lon: null, pwr: null });
+  assert.deepEqual(parseTx('R1\t2'), { run: 'R1', seq: 2, ts: null, lat: null, lon: null, pwr: null });
+  // bad seq / run
+  assert.equal(parseTx('R1\t0'), null);
+  assert.equal(parseTx('R1\t-3'), null);
+  assert.equal(parseTx('R1\tabc'), null);
+  assert.equal(parseTx('R1'), null);
+  assert.equal(parseTx('too-long-id\t1'), null);
+  // out-of-range coordinates are dropped, the packet is kept
+  assert.equal(parseTx('R1\t3\t1\t95.0\t127.0\t')?.lat, null);
+});
+
+test('pdr: distinct seqs, missing list, dupes, extras', () => {
+  const s = (seq: number, rxAt = seq * 1000, run = 'A') => ({ run, seq, rxAt });
+  const r = pdr('A', [s(1), s(2), s(2, 2500), s(4), s(7), s(1, 99_000, 'B')], 5);
+  assert.equal(r.received, 3); assert.equal(r.expected, 5);
+  assert.deepEqual(r.missing, [3, 5]);
+  assert.equal(r.dupes, 1); assert.equal(r.extra, 1);
+  assert.ok(Math.abs(r.pdr - 0.6) < 1e-9);
+  assert.equal(pdr('A', [], 0).pdr, 0);
+  assert.equal(pdr('A', [s(1)], 1).pdr, 1);
+});
+
+test('recoveryTimes: first rx after relay_off, recovered marker wins, open outage skipped', () => {
+  const rx = [1000, 2000, 3000, 9000, 10000, 20500].map((rxAt, i) => ({ run: 'A', seq: i + 1, rxAt }));
+  const markers = [
+    { run: 'A', at: 3500, kind: 'relay_off' as const },   // next rx 9000 → 5500
+    { run: 'A', at: 10500, kind: 'relay_off' as const },  // recovered marker at 12000 → 1500 (rx at 20500 ignored)
+    { run: 'A', at: 12000, kind: 'recovered' as const },
+    { run: 'A', at: 21000, kind: 'relay_off' as const },  // nothing after it yet
+    { run: 'B', at: 100, kind: 'relay_off' as const },    // other run
+  ];
+  assert.deepEqual(recoveryTimes('A', markers, rx), [5500, 1500]);
+  assert.deepEqual(recoveryStats([5500, 1500]), { n: 2, meanMs: 3500, maxMs: 5500 });
+  assert.deepEqual(recoveryStats([]), { n: 0, meanMs: null, maxMs: null });
+});

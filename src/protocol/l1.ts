@@ -111,6 +111,34 @@ export function parseTm(args: string): TimeReport | null {
   return { id: f[0], epochS: num(f[1]), src: f[2] ?? '-', ageS: num(f[3]), tz: f[4] ?? '-' };
 }
 
+// ---- !TX  (field-test probe — proposed for PROTOCOL.md §5, not yet registered) ----
+// !TX\t<run>\t<seq>\t<ts>\t<lat>\t<lon>\t<pwr>
+//   run: run id [A-Za-z0-9]{1,8} · seq: 1.. · ts: sender's epoch seconds · lat/lon: sender's
+//   fix (empty = none) · pwr: TX dBm (empty = unknown). Today no firmware has an L1 send
+//   verb, so the phone sends this line as the BODY of an ordinary L2 chat and receivers pick
+//   it out of the chat body after the "[<id>] " sender prefix (see services/coordinator.ts).
+export interface TxProbe { run: string; seq: number; ts: number | null; lat: number | null; lon: number | null; pwr: number | null }
+export const TX_RUN_RE = /^[A-Za-z0-9]{1,8}$/;
+export function parseTx(args: string): TxProbe | null {
+  const f = splitTabs(args, 5);
+  if (f.length < 2) return null;
+  const run = f[0];
+  if (!TX_RUN_RE.test(run)) return null;
+  const seq = Number(f[1]);
+  if (!/^\d+$/.test(f[1]) || !Number.isSafeInteger(seq) || seq < 1) return null;
+  const lat = num(f[3]); const lon = num(f[4]);
+  return {
+    run, seq, ts: num(f[2]),
+    lat: lat !== null && Math.abs(lat) <= 90 ? lat : null,
+    lon: lon !== null && Math.abs(lon) <= 180 ? lon : null,
+    pwr: num(f[5]),
+  };
+}
+export function formatTx(p: TxProbe): string {
+  const n = (v: number | null, d?: number) => (v === null ? '' : d === undefined ? String(v) : v.toFixed(d));
+  return `!TX\t${p.run}\t${p.seq}\t${n(p.ts)}\t${n(p.lat, 5)}\t${n(p.lon, 5)}\t${n(p.pwr)}`;
+}
+
 // ---- !RB  (v1.11) ----
 export interface RouterBeacon {
   caps: string;

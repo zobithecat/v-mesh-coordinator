@@ -79,7 +79,15 @@
       ],
       "expo-background-task",
       "./plugins/withNotifeeForegroundService",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ]
   }
 }
