@@ -2,12 +2,17 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  AlertItem, ChatMessage, ConsoleLine, DEFAULT_SETTINGS, FootSample, KnownDevice, LinkInfo, MeshNode, Settings,
+  AlertItem, ChatMessage, ConsoleLine, DEFAULT_SETTINGS, FootSample, KnownDevice, LinkInfo, MeshNode, Run, RunMarker,
+  RxSample, Settings, TxState,
 } from './types';
 
 const MAX_MESSAGES = 500;
 const MAX_ALERTS = 100;
 const MAX_CONSOLE = 600;
+export const MAX_RX_PER_RUN = 2000;
+export const FOOT_CAP_DEFAULT = 600;
+/** A replayed `msg` (pager history on reconnect) is the same event as the live one: same run/seq/via within this window. */
+const RX_REPLAY_WINDOW_MS = 120_000;
 
 export interface NodeUpsert {
   id: string;
@@ -41,6 +46,21 @@ interface State {
   collapsed: Record<string, boolean>;
   setCollapsed: (key: string, v: boolean) => void;
 
+  // field-test run mode
+  runs: Record<string, Run>;
+  rxLog: RxSample[];
+  markers: RunMarker[];
+  activeRunId: string | null;
+  txState: TxState | null;
+  startRun: (r: Run) => void;
+  endRun: (id: string, at?: number) => void;
+  /** Files a received probe. 'replay' = the pager re-sent a row we already hold; 'dup' = a second copy of a seq. */
+  addRx: (s: RxSample) => 'added' | 'dup' | 'replay' | 'inactive';
+  addMarker: (m: RunMarker) => void;
+  clearRun: (id: string) => void;
+  setTxState: (p: TxState | null | ((prev: TxState | null) => TxState | null)) => void;
+  noteCmdErr: (deviceId: string, s: string) => void;
+
   setSettings: (p: Partial<Settings>) => void;
   addDevice: (d: KnownDevice) => void;
   removeDevice: (id: string) => void;
@@ -56,7 +76,7 @@ interface State {
   markNodeLost: (id: string, at: number) => void;
   removeNode: (id: string) => void;
   clearNodes: () => void;
-  addFootprint: (id: string, s: FootSample) => void;
+  addFootprint: (id: string, s: FootSample, cap?: number) => void;
   touchFootprint: (id: string, at: number, hops: number) => void;
   clearFootprints: (id?: string) => void;
 
@@ -92,6 +112,52 @@ export const useStore = create<State>()(
       consoleSeq: 0,
       collapsed: {},
       setCollapsed: (key, v) => set((s) => ({ collapsed: { ...s.collapsed, [key]: v } })),
+
+      runs: {},
+      rxLog: [],
+      markers: [],
+      activeRunId: null,
+      txState: null,
+      startRun: (r) => set((s) => ({ runs: { ...s.runs, [r.id]: r }, activeRunId: r.id })),
+      endRun: (id, at) =>
+        set((s) => {
+          const r = s.runs[id];
+          const runs = r ? { ...s.runs, [id]: { ...r, endedAt: r.endedAt ?? at ?? Date.now() } } : s.runs;
+          return { runs, activeRunId: s.activeRunId === id ? null : s.activeRunId, txState: s.txState?.runId === id ? null : s.txState };
+        }),
+      addRx: (x) => {
+        const s = get();
+        if (!s.activeRunId) return 'inactive';
+        const replay = s.rxLog.some((y) => y.run === x.run && y.seq === x.seq && y.via === x.via && Math.abs(y.rxAt - x.rxAt) < RX_REPLAY_WINDOW_MS);
+        if (replay) return 'replay';
+        const dup = s.rxLog.some((y) => y.run === x.run && y.seq === x.seq);
+        let rxLog = [...s.rxLog, x];
+        // per-run cap: drop that run's oldest rows
+        const mine = rxLog.filter((y) => y.run === x.run).length;
+        if (mine > MAX_RX_PER_RUN) {
+          let drop = mine - MAX_RX_PER_RUN;
+          rxLog = rxLog.filter((y) => (y.run === x.run && drop > 0 ? (drop--, false) : true));
+        }
+        set({ rxLog });
+        return dup ? 'dup' : 'added';
+      },
+      addMarker: (m) => set((s) => ({ markers: [...s.markers, m] })),
+      clearRun: (id) =>
+        set((s) => {
+          const runs = { ...s.runs };
+          delete runs[id];
+          return {
+            runs, rxLog: s.rxLog.filter((x) => x.run !== id), markers: s.markers.filter((m) => m.run !== id),
+            activeRunId: s.activeRunId === id ? null : s.activeRunId, txState: s.txState?.runId === id ? null : s.txState,
+          };
+        }),
+      setTxState: (p) => set((s) => ({ txState: typeof p === 'function' ? p(s.txState) : p })),
+      noteCmdErr: (deviceId, msg) =>
+        set((s) => {
+          const l = s.links[deviceId];
+          if (!l?.vehicle) return {};
+          return { links: { ...s.links, [deviceId]: { ...l, vehicle: { ...l.vehicle, lastCmdErr: { s: msg, at: Date.now() } } } } };
+        }),
 
       setSettings: (p) => set((s) => ({ settings: { ...s.settings, ...p } })),
       addDevice: (d) => set((s) => ({ devices: { ...s.devices, [d.id]: { ...s.devices[d.id], ...d } } })),
@@ -192,11 +258,11 @@ export const useStore = create<State>()(
           return { nodes };
         }),
       clearNodes: () => set({ nodes: {} }),
-      addFootprint: (id, s) =>
+      addFootprint: (id, s, cap = FOOT_CAP_DEFAULT) =>
         set((st) => {
           const list = [...(st.footprints[id] ?? []), { ...s, lastAt: s.at, n: 1 }];
           // over the cap: drop every other sample from the older half, keep first and last intact
-          if (list.length > 600) {
+          if (list.length > cap) {
             const keepFrom = Math.floor(list.length / 2);
             const thinned = list.filter((_, i) => i === 0 || i >= keepFrom || i % 2 === 0);
             return { footprints: { ...st.footprints, [id]: thinned } };
@@ -293,7 +359,16 @@ export const useStore = create<State>()(
         messages: s.messages.map((m) => ({ ...m, pending: false })),
         alerts: s.alerts,
         collapsed: s.collapsed,
+        runs: s.runs,
+        rxLog: s.rxLog,
+        markers: s.markers,
+        activeRunId: s.activeRunId,
       }),
+      // settings gained keys after the first installs: fill what the stored object lacks
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<State>;
+        return { ...current, ...p, settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) } };
+      },
     },
   ),
 );

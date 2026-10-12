@@ -187,6 +187,7 @@ export class VehicleLink implements MeshLink {
       }
       case 'err':
         this.ev.log('err', `페이저: ${m.s}`);
+        useStore.getState().noteCmdErr(this.deviceId, String(m.s ?? '?'));
         break;
       case 'cfg':
         this.lastCfg = { ...m, at: Date.now() };
