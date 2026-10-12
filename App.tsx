@@ -13,6 +13,7 @@ import SettingsScreen from './src/ui/screens/SettingsScreen';
 import DevicesScreen from './src/ui/screens/DevicesScreen';
 import ConsoleScreen from './src/ui/screens/ConsoleScreen';
 import CsCalScreen from './src/ui/screens/CsCalScreen';
+import RunScreen from './src/ui/screens/RunScreen';
 import { useStore } from './src/store/useStore';
 import { useTheme } from './src/ui/theme';
 import { initNotifications, AppStateRef } from './src/services/notifications';
@@ -72,6 +73,8 @@ export default function App() {
   const unread = useStore((s) => s.unreadChat);
   const nodes = useStore((s) => s.nodes);
   const setActiveTab = useStore((s) => s.setActiveTab);
+  const fieldMode = useStore((s) => s.settings.fieldMode);
+  const activeRunId = useStore((s) => s.activeRunId);
   const online = Object.values(nodes).filter((n) => n.online).length;
   const navTheme = scheme === 'dark'
     ? { ...DarkTheme, colors: { ...DarkTheme.colors, background: t.bg, card: t.card, text: t.ink, border: t.line, primary: t.accent } }
@@ -91,7 +94,8 @@ export default function App() {
           <Tab.Screen name="상태" component={StatusScreen} options={{ tabBarIcon: ({ color }) => <Icon glyph="◉" color={color} /> }} />
           <Tab.Screen name="주변" component={NodesScreen} options={{ tabBarIcon: ({ color }) => <Icon glyph="⌘" color={color} />, tabBarBadge: online || undefined }} />
           <Tab.Screen name="지도" component={MapScreen} options={{ tabBarIcon: ({ color }) => <Icon glyph="⌖" color={color} /> }} />
-          <Tab.Screen name="채팅" component={ChatScreen} options={{ tabBarIcon: ({ color }) => <Icon glyph="✉" color={color} />, tabBarBadge: unread || undefined }} />
+          {!fieldMode ? <Tab.Screen name="채팅" component={ChatScreen} options={{ tabBarIcon: ({ color }) => <Icon glyph="✉" color={color} />, tabBarBadge: unread || undefined }} /> : null}
+          <Tab.Screen name="실험" component={RunScreen} options={{ tabBarIcon: ({ color }) => <Icon glyph="⏱" color={color} />, tabBarBadge: activeRunId ? '●' : undefined }} />
           <Tab.Screen name="더보기" component={MoreStack} options={{ headerShown: false, tabBarIcon: ({ color }) => <Icon glyph="⋯" color={color} /> }} />
         </Tab.Navigator>
       </NavigationContainer>

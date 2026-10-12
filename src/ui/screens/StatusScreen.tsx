@@ -15,6 +15,39 @@ function useNow(ms = 1000) {
   return now;
 }
 
+/**
+ * LoRa TX power — `PWR <dBm>` (BLE_LINK: proposed, not in any firmware yet). The node answers
+ * a verb it does not know with `err`, which lands in vehicle.lastCmdErr; shown here for 8 s.
+ */
+function TxPower({ l, now }: { l: LinkInfo; now: number }) {
+  const t = useTheme();
+  const h = l.vehicle?.hello ?? null;
+  const [dbm, setDbm] = useState(h?.dbm !== undefined ? String(h.dbm) : '14');
+  const [sentAt, setSentAt] = useState(0);
+  const err = l.vehicle?.lastCmdErr;
+  const show = err && err.at > sentAt && now - err.at < 8000;
+  return (
+    <>
+      <Text style={[st.sub, { color: t.sub }]}>LoRa TX 출력 (PWR)</Text>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <TextInput value={dbm} onChangeText={setDbm} keyboardType="numbers-and-punctuation" placeholder="14" placeholderTextColor={t.sub}
+          style={[st.input, { flex: 0, width: 80, color: t.ink, backgroundColor: t.bg, borderColor: t.line, textAlign: 'center' }]} />
+        <Text style={{ color: t.sub, fontSize: 13 }}>dBm</Text>
+        <View style={{ flex: 1 }} />
+        <Btn label="적용" ghost small onPress={() => {
+          const v = Math.round(Number(dbm));
+          if (!Number.isFinite(v)) return;
+          setSentAt(Date.now());
+          void connections.link(l.deviceId)?.command(`PWR ${v}`);
+        }} />
+      </View>
+      {show ? <Banner kind="alert" text={`노드가 PWR를 거부했습니다: ${err!.s} — 이 펌웨어는 아직 TX 출력 변경을 모릅니다 (빌드 시 ${h?.dbm ?? '?'} dBm 고정).`} /> : (
+        <Text style={{ color: t.sub, fontSize: 11, marginTop: 4 }}>지금 펌웨어 값 {h?.dbm ?? '—'} dBm. 14 dBm 초과는 PROTOCOL §2 실험 프로파일.</Text>
+      )}
+    </>
+  );
+}
+
 function TDeckCard({ l }: { l: LinkInfo }) {
   const t = useTheme();
   const st = l.tdeck;
@@ -111,6 +144,7 @@ function VehicleCard({ l, now }: { l: LinkInfo; now: number }) {
           ['가동 시간', s ? dur(s.up + drift) : '—'],
           ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}` : '—'],
         ]} />
+        <TxPower l={l} now={now} />
         <Text style={[st.sub, { color: t.sub }]}>표시 이름</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="CAR01" placeholderTextColor={t.sub}
@@ -289,6 +323,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['BLE MTU', s?.phone_mtu ?? '—'],
         ]} />
         {!hasGas ? <Btn label="HB 비콘 지금 보내기" ghost small style={{ marginTop: 8, alignSelf: 'flex-start' }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
+        <TxPower l={l} now={now} />
         <Text style={[st.sub, { color: t.sub }]}>내 위치 공유 (!POS)</Text>
         <KV rows={[
           ['공유', sharePosition ? '켬 — 1분마다 폰 위치를 노드에 전달' : '꺼짐 (설정 → 지도에서 켜기)', sharePosition ? t.good : undefined],
@@ -327,7 +362,8 @@ export default function StatusScreen() {
   const devices = useStore((s) => s.devices);
   const alerts = useStore((s) => s.alerts);
   const clearAlert = useStore((s) => s.clearAlert);
-  const live = activeAlerts(alerts, now);
+  const fieldMode = useStore((s) => s.settings.fieldMode);
+  const live = fieldMode ? [] : activeAlerts(alerts, now); // field mode: no !AL banner
   const list = Object.values(devices);
   const collapsed = useStore((s) => s.collapsed);
   const setCollapsed = useStore((s) => s.setCollapsed);

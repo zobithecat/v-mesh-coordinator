@@ -8,7 +8,59 @@ import { Settings } from '../../store/types';
 import { runBackgroundSelfTest } from '../../services/notifications';
 import { footprintsCsv } from '../../services/footprint';
 import { shareTextFile } from '../../services/exportFile';
-import { Alert } from 'react-native';
+import { Alert, Pressable } from 'react-native';
+import { proximity, BEEP_FASTEST_MS, BEEP_SLOWEST_MS } from '../../services/proximity';
+
+function Stepper({ label, value, onChange, min, max, unit = 'dBm' }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; unit?: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+      <Text style={{ color: t.ink, flex: 1 }}>{label}</Text>
+      <Btn label="−5" ghost small onPress={() => onChange(Math.max(min, value - 5))} />
+      <Btn label="−1" ghost small onPress={() => onChange(Math.max(min, value - 1))} />
+      <Text style={{ color: t.ink, fontVariant: ['tabular-nums'], minWidth: 74, textAlign: 'center', fontWeight: '600' }}>{value} {unit}</Text>
+      <Btn label="+1" ghost small onPress={() => onChange(Math.min(max, value + 1))} />
+      <Btn label="+5" ghost small onPress={() => onChange(Math.min(max, value + 5))} />
+    </View>
+  );
+}
+
+/** Geiger beeper settings: node, far/near thresholds, a test beep. */
+function BeepCard() {
+  const t = useTheme();
+  const s = useStore((st) => st.settings);
+  const set = useStore((st) => st.setSettings);
+  const nodes = useStore((st) => st.nodes);
+  const g = s.gwBeep;
+  const put = (p: Partial<typeof g>) => { set({ gwBeep: { ...g, ...p } }); proximity.reset(); };
+  const list = Object.values(nodes).sort((a, b) => (a.online === b.online ? b.lastSeen - a.lastSeen : a.online ? -1 : 1));
+  const cur = proximity.current();
+  return (
+    <Card title="근접 비프 (가이거)">
+      <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18 }}>
+        고른 노드의 직접 프레임 RSSI가 셀수록 비프가 빨라집니다 ({BEEP_SLOWEST_MS} ms → {BEEP_FASTEST_MS} ms). RSSI는 마스크 노드/페이저 경로에서만 옵니다 (T-Deck 게이트웨이는 봉투만 전달). 20 s 넘게 프레임이 없으면 조용해집니다. 앱이 화면에 떠 있을 때만 울립니다.
+      </Text>
+      <Row label="켜기" value={g.enabled} onChange={(v) => put({ enabled: v })} />
+      <Text style={{ color: t.sub, fontSize: 12, marginTop: 8, marginBottom: 6 }}>대상 노드{g.nodeId ? ` · ${g.nodeId}` : ' (선택 안 됨)'}</Text>
+      {list.length === 0 ? <Text style={{ color: t.sub, fontSize: 12 }}>아직 들린 노드가 없습니다</Text> : (
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {list.map((n) => (
+            <Pressable key={n.id} onPress={() => put({ nodeId: g.nodeId === n.id ? null : n.id })}
+              style={{ borderWidth: 1, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5, borderColor: g.nodeId === n.id ? t.accent : t.line, backgroundColor: t.card }}>
+              <Text style={{ fontSize: 12, color: g.nodeId === n.id ? t.accent : n.online ? t.ink : t.sub }}>{n.name ? `${n.name} (${n.id})` : n.id}{n.rssi !== null ? ` ${n.rssi}` : ''}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <Stepper label="비프 시작 (먼 쪽)" value={g.farDbm} min={-130} max={g.nearDbm - 1} onChange={(v) => put({ farDbm: v })} />
+      <Stepper label="가장 빠름 (가까운 쪽)" value={g.nearDbm} min={g.farDbm + 1} max={0} onChange={(v) => put({ nearDbm: v })} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+        <Text style={{ color: t.sub, fontSize: 12, flex: 1 }}>{cur.fresh && cur.rssi !== null ? `지금 ${cur.rssi} dBm · ${cur.periodMs === null ? '범위 밖 (조용)' : `${cur.periodMs} ms 간격`}` : '최근 프레임 없음'}</Text>
+        <Btn label="비프 테스트" ghost small onPress={() => void proximity.test()} />
+      </View>
+    </Card>
+  );
+}
 
 function Row({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
   const t = useTheme();
@@ -54,6 +106,11 @@ export default function SettingsScreen() {
           ))}
         </View>
       </Card>
+      <Card title="필드 실험">
+        <Row label="필드 모드" hint="채팅 탭 숨김 · !AL 배너 끔 · 데드맨(연결·노드 무음) 알림 끔. 런 중엔 모드와 무관하게 노드 끊김 알림이 로그로만 남습니다" value={s.fieldMode} onChange={toggle('fieldMode')} />
+        <Text style={{ color: t.sub, fontSize: 12, marginTop: 8 }}>런(PDR·거리·자가회복 측정)은 실험 탭에서 시작합니다.</Text>
+      </Card>
+      <BeepCard />
       <Card title="백그라운드 진단">
         <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18, marginBottom: 8 }}>
           누르고 바로 홈으로 나가세요. 15초 뒤 ① (JS 타이머), 25초 뒤 ② (OS 예약)이 옵니다. iOS는 BLE 데이터가 올 때만 앱을 깨우므로, 장치가 조용하면 ①은 안 오는 것이 정상입니다. 그래서 연결 끊김·노드 무음 알림은 OS에 미리 예약해 두는 방식(데드맨)으로 보냅니다. 둘 다 안 오면 알림 권한 문제입니다.
