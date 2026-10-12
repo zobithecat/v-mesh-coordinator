@@ -258,7 +258,25 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         </Text>
         <Btn label="지금 비콘 보내기" ghost small onPress={() => connections.link(l.deviceId)?.command('BCN')} />
       </Card> : null}
-      <Accordion title="LoRa 링크 · 위치 공유 · 이름/ID" subtitle={h ? `${h.freq} MHz · SF${h.sf} · fw ${h.fw}` : undefined}>
+      <Accordion title="LoRa 링크 · 릴레이 · 위치 공유 · 이름/ID" subtitle={h ? `${h.freq} MHz · SF${h.sf} · fw ${h.fw}${h.relay !== undefined ? ` · 릴레이 ${(s?.relay ?? h.relay) ? '켬' : '끔'} · ttl ${s?.ttl ?? h.ttl ?? 3}` : ''}` : undefined}>
+        {h?.relay !== undefined ? (
+          <>
+            <Text style={[st.sub, { color: t.sub }]}>LoRa 릴레이 · ttl 상한 (BLE v1.4)</Text>
+            <KV rows={[
+              ['릴레이 역할', (s?.relay ?? h.relay) ? `켬 · 부팅 후 ${s?.fwd ?? 0}프레임 재전송` : '끔 (엔드포인트)'],
+              ['내보내는 ttl 상한', `${s?.ttl ?? h.ttl ?? 3}${(s?.ttl ?? h.ttl ?? 3) < 3 ? ' — 다른 노드에서 이 노드의 직접 프레임이 "N홉 경유"로 보입니다' : ''}`],
+            ]} />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              <Btn label={(s?.relay ?? h.relay) ? '릴레이 끄기' : '릴레이 켜기'} ghost small onPress={() => connections.link(l.deviceId)?.command(`RELAY ${(s?.relay ?? h.relay) ? 0 : 1}`)} />
+              {[1, 2, 3].map((n) => (
+                <Btn key={n} label={`ttl ${n}`} small ghost={(s?.ttl ?? h.ttl ?? 3) !== n} onPress={() => connections.link(l.deviceId)?.command(`TTL ${n}`)} />
+              ))}
+            </View>
+            <Text style={{ color: t.sub, fontSize: 11, marginTop: 4 }}>
+              릴레이를 켜면 heltec-relay와 같은 규칙으로 새 프레임(ttl &gt; 1)을 ttl−1로 재전송합니다. 두 값 모두 노드에 영구 저장되고 즉시 적용됩니다. ttl은 이 노드가 직접 내보내는 채팅·!AIR/!CS/!POS/!TM·PONG에만 걸리고 HB(항상 1)와 재전송에는 영향이 없습니다.
+            </Text>
+          </>
+        ) : null}
         <Text style={[st.sub, { color: t.sub }]}>LoRa 링크</Text>
         <KV rows={[
           ['메시', s ? (s.radio ? `SX1262 응답 없음 (${s.radio})` : s.link ? '수신 중' : '3분 넘게 조용함') : '—', s?.radio ? t.bad : undefined],

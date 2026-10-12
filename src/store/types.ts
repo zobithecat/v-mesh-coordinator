@@ -86,6 +86,9 @@ export interface VehicleStatus {
   cscal?: number;
   evac?: string | null;
   tag?: boolean;
+  relay?: boolean;
+  fwd?: number; // frames forwarded since boot
+  ttl?: number;
 }
 
 export interface VehicleHello {
@@ -111,6 +114,8 @@ export interface VehicleHello {
   time?: boolean; // accepts the TIME verb (BLE v1.3)
   cs_cal_cm?: number; // stored CS distance calibration offset (BLE v1.3)
   evac?: boolean;
+  relay?: boolean; // §6 relay role on (BLE v1.4); absent = firmware without RELAY/TTL
+  ttl?: number; // ttl cap for frames this node originates, 1–3
 }
 
 /** One finished Channel Sounding visit (`t:"cs"`). */
