@@ -87,7 +87,8 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
         }
-      ]
+      ],
+      "./plugins/withSceneLifecycle"
     ]
   }
 }
