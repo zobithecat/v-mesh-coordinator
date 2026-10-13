@@ -10,6 +10,7 @@ import { dur, hhmm, useTheme } from '../theme';
 import { pdr, recoveryStats, recoveryTimes } from '../../protocol/pdr';
 import { fmtDist } from '../../protocol/geo';
 import { runner, measureNtpOffsetMs } from '../../services/runner';
+import { connections } from '../../ble/connection';
 import { runCsv, runCsvName, nextRunId } from '../../services/runlog';
 import { shareTextFile } from '../../services/exportFile';
 import { TX_RUN_RE } from '../../protocol/l1';
@@ -54,8 +55,8 @@ function Setup({ onStarted }: { onStarted: (id: string) => void }) {
   const [id, setId] = useState(() => nextRunId(runs));
   const [role, setRole] = useState<RunRole>('observer');
   const [via, setVia] = useState<string | null>(null);
-  const [count, setCount] = useState('100');
-  const [interval, setInterval_] = useState('1000');
+  const [count, setCount] = useState('25');
+  const [interval, setInterval_] = useState('5000');
   const [pwr, setPwr] = useState('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
@@ -81,6 +82,18 @@ function Setup({ onStarted }: { onStarted: (id: string) => void }) {
       };
       useStore.getState().startRun(run);
       if (role === 'tx') await runner.startTx(run);
+      // a relay-role phone switches its node's PROTOCOL §6 relay on (BLE v1.4 RELAY 1, ttl 3) so the
+      // operator does not have to dig through the status tab; older firmware answers err and is left alone
+      if (role === 'relay') {
+        const link = connections.link(target.deviceId);
+        if (target.vehicle?.hello?.relay !== undefined) {
+          await link?.command('RELAY 1');
+          await link?.command('TTL 3');
+          useStore.getState().addMarker({ run: rid, at: Date.now(), kind: 'relay_on', text: '런 시작 — RELAY 1 / TTL 3 자동 전송' });
+        } else {
+          useStore.getState().addMarker({ run: rid, at: Date.now(), kind: 'note', text: '노드가 RELAY verb를 모름 (hello.relay 없음) — 릴레이 수동 확인' });
+        }
+      }
       onStarted(rid);
     } catch (e: any) {
       setErr(e?.message ?? String(e));
@@ -113,7 +126,7 @@ function Setup({ onStarted }: { onStarted: (id: string) => void }) {
             <NumField label="TX 출력" value={pwr} onChange={setPwr} unit="dBm (비우면 유지)" width={90} />
           </View>
           <Text style={{ color: t.sub, fontSize: 11, marginTop: 6, lineHeight: 16 }}>
-            패킷 하나가 공중에선 [SOF]·본문·[EOF] 3프레임 (SF9 ≈ 0.6 s). 1000 ms보다 짧으면 노드 TX 큐가 차서 err가 납니다 — 오류 수를 보세요. 화면은 런 동안 켜 둡니다 (백그라운드 가면 송신이 멈춥니다).
+            패킷 하나가 공중에선 [SOF]·본문·[EOF] 3프레임 (SF9 ≈ 0.6 s). 실측으로 1 s 간격은 노드 TX 큐가 차서 err가 났고, 5 s가 안전합니다 — 오류 수를 보세요. 화면은 런 동안 켜 둡니다 (백그라운드 가면 송신이 멈춥니다).
           </Text>
         </>
       ) : (
