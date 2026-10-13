@@ -41,7 +41,7 @@
       ],
       "config": {
         "googleMaps": {
-          "apiKey": "REPLACE_WITH_GOOGLE_MAPS_ANDROID_KEY"
+          "apiKey": "AIzaSyBSjm5obsYlF_AqlXX4FtZpIfBm8VjafRw"
         }
       },
       "predictiveBackGestureEnabled": false
