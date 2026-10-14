@@ -82,7 +82,9 @@ export class VehicleLink implements MeshLink {
   async startLinkCheck(dst: string, n = 10, cadenceS = 10): Promise<void> {
     this.rng = { dst, rows: [], n: 0, okn: 0, total: n, startedAt: Date.now(), running: true };
     this.setVehicle({});
-    await this.send(`PING ${dst} ${n} ${cadenceS}`);
+    const cmd = `PING ${dst} ${n} ${cadenceS}`;
+    this.ev.log('me', cmd, false); // visible: proves the write left (a failure logs '쓰기 실패')
+    await this.send(cmd);
   }
   async stopLinkCheck(): Promise<void> {
     if (this.rng) { this.rng = { ...this.rng, running: false }; this.setVehicle({}); }
@@ -177,7 +179,7 @@ export class VehicleLink implements MeshLink {
         const rows = [...cur.rows.filter((r) => r.seq !== row.seq), row].sort((a, b) => a.seq - b.seq);
         const n = m.n ?? rows.length; const okn = m.okn ?? rows.filter((r) => r.ok).length;
         this.rng = { ...cur, rows, n, okn, running: rows.length < cur.total };
-        this.ev.log('sys', `PING ${row.dst} #${row.seq}: ${row.ok ? `OK${row.late ? ' (늦음)' : ''} · ${row.rssi ?? '—'} dBm/${row.snr ?? '—'} dB 여기 · ${row.prssi ?? '—'} dBm/${row.psnr ?? '—'} dB 저쪽 · ${row.hops < 0 ? '?' : row.hops}홉 · ${row.rttMs ?? '—'} ms` : '응답 없음'}`, true);
+        this.ev.log('sys', `PING ${row.dst} #${row.seq}: ${row.ok ? `OK${row.late ? ' (늦음)' : ''} · ${row.rssi ?? '—'} dBm/${row.snr ?? '—'} dB 여기 · ${row.prssi ?? '—'} dBm/${row.psnr ?? '—'} dB 저쪽 · ${row.hops < 0 ? '?' : row.hops}홉 · ${row.rttMs ?? '—'} ms` : '응답 없음'}`, false);
         this.setVehicle({});
         break;
       }

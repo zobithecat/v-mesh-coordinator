@@ -48,6 +48,13 @@ export default function LinkCheckScreen() {
 
   const rows = rng?.rows ?? [];
   const ok = rows.filter((r) => r.ok);
+  // No row for longer than the node could possibly take (first row ≤ cadence + 12 s deadline,
+  // every later row ≤ one cadence) means the node is not emitting t:"rng" — say so instead of
+  // showing "진행 중" forever. The node's own test may still be running; 중지 sends PING stop.
+  const cadMs = Math.max(5, Number(cad) || 10) * 1000;
+  const lastRowAt = rows.length ? Math.max(...rows.map((r) => r.at)) : rng?.startedAt ?? 0;
+  const stalled = !!rng?.running && now - lastRowAt > cadMs + 30_000;
+  const running = !!rng?.running && !stalled;
   const here = { rssi: median(ok.map((r) => r.rssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.snr).filter((x): x is number => x !== null)) };
   const there = { rssi: median(ok.map((r) => r.prssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.psnr).filter((x): x is number => x !== null)) };
   const verdict = (m: { rssi: number | null; snr: number | null }) => (m.rssi === null ? null : m.rssi >= MARGIN_RSSI && (m.snr === null || m.snr >= MARGIN_SNR));
@@ -88,6 +95,9 @@ export default function LinkCheckScreen() {
               <View style={{ flex: 1 }} />
               {rng?.running ? <Btn label="중지" danger onPress={() => void stop()} /> : <Btn label="시작" onPress={() => void start()} disabled={!target} />}
             </View>
+            <View>
+              {stalled ? <Banner kind="alert" text={`노드에서 행(t:"rng")이 ${Math.round((now - lastRowAt) / 1000)} s째 오지 않습니다. PING 쓰기는 콘솔에 'PING ${rng?.dst} …'로 남아 있어야 하고, 실패했으면 '쓰기 실패'가 보입니다. 둘 다 있는데 행이 없으면 펌웨어가 BLE로 rng를 내보내지 않는 것입니다 — 콘솔 탭(원문 보기)으로 확인하세요.`} /> : null}
+            </View>
             {proto < 1.26 ? <Text style={{ color: t.warn, fontSize: 12, marginTop: 8 }}>이 노드 펌웨어는 PROTOCOL {target?.vehicle?.hello?.proto ?? '?'} — PING verb(BLE v1.5)가 없어 err로 답할 수 있습니다.</Text> : null}
             {err ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 8 }}>{err}</Text> : null}
             {cmdErr && rng && cmdErr.at > rng.startedAt ? <Banner kind="alert" text={`노드 응답: ${cmdErr.s}`} /> : null}
@@ -95,12 +105,12 @@ export default function LinkCheckScreen() {
         )}
       </Card>
       {rng ? (
-        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${rng.running ? '진행 중' : '완료'} · ${hhmm(rng.startedAt)}`}>
+        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${running ? '진행 중' : stalled ? '응답 없음 (노드에서 행이 오지 않음)' : '완료'} · ${hhmm(rng.startedAt)}`}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
             <Text style={{ fontSize: 34, fontWeight: '700', color: rows.length === 0 ? t.sub : ok.length === rows.length ? t.good : ok.length >= rows.length * 0.8 ? t.warn : t.bad, fontVariant: ['tabular-nums'] }}>
               {ok.length} / {rows.length}
             </Text>
-            <Text style={{ color: t.sub, fontSize: 13 }}>응답 · 계획 {rng.total}{direct !== ok.length ? ` · 직접 ${direct}` : ''}{rng.running && rows.length < rng.total ? ` · ${Math.max(0, Math.round((rng.startedAt + rows.length * Number(cad) * 1000 + Number(cad) * 1000 - now) / 1000))} s` : ''}</Text>
+            <Text style={{ color: t.sub, fontSize: 13 }}>응답 · 계획 {rng.total}{direct !== ok.length ? ` · 직접 ${direct}` : ''}{running && rows.length < rng.total ? ` · 다음 행까지 ≤ ${Math.max(0, Math.round((lastRowAt + cadMs + 12_000 - now) / 1000))} s` : ''}</Text>
           </View>
           <KV rows={[
             ['여기서 들은 PONG', here.rssi !== null ? `${here.rssi} dBm · ${here.snr ?? '—'} dB` : '—', vHere === null ? undefined : vHere ? t.good : t.bad],
