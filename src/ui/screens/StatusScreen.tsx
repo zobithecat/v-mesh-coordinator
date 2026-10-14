@@ -430,7 +430,9 @@ export default function StatusScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 17, fontWeight: '600', color: t.ink }}>{l?.name || d.name}</Text>
                 <Text style={{ fontSize: 12, color: t.sub }}>
-                  {connected ? '연결됨' : l?.state === 'reconnecting' ? '재연결 중…' : l?.state === 'connecting' ? '연결 중…' : d.autoConnect ? '대기 중' : '수동 연결 꺼짐'}
+                  {connected ? (l?.kind === 'vehicle' && l.vehicle?.status && now - l.vehicle.status.at > 30_000
+                    ? `연결됨 · 상태(st) ${dur((now - l.vehicle.status.at) / 1000)}째 멈춤 — 노드 대시 스레드 정지 의심, 끊기 → 연결`
+                    : l?.kind === 'vehicle' && !l.vehicle?.hello ? '연결됨 · hello 미수신' : '연결됨') : l?.state === 'reconnecting' ? '재연결 중…' : l?.state === 'connecting' ? '연결 중…' : d.autoConnect ? '대기 중' : '수동 연결 꺼짐'}
                   {l?.lastError ? ` · ${l.lastError}` : ''}
                   {d.lastPos ? ` · 📍 ${connected ? '폰과 같은 위치' : `마지막 접속 ${new Date(d.lastPos.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`}` : ''}
                 </Text>
