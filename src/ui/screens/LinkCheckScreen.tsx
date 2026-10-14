@@ -82,7 +82,7 @@ export default function LinkCheckScreen() {
             </View>
             <Text style={[st.sub, { color: t.sub }]}>상대 노드</Text>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-              <TextInput value={dst} onChangeText={(v) => setDst(v.toUpperCase())} maxLength={3} autoCapitalize="characters" placeholder="P51" placeholderTextColor={t.sub}
+              <TextInput value={dst} onChangeText={(v) => { setDst(v.toUpperCase()); setErr(''); }} maxLength={3} autoCapitalize="characters" placeholder="P51" placeholderTextColor={t.sub}
                 style={[st.input, { width: 90, color: t.ink, backgroundColor: t.bg, borderColor: t.line, fontFamily: t.mono, textAlign: 'center' }]} />
               <View style={{ flex: 1, flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                 {candidates.map((x) => (
@@ -101,7 +101,8 @@ export default function LinkCheckScreen() {
             <View>
               {stalled ? <Banner kind="alert" text={`노드에서 행(t:"rng")이 ${Math.round((now - lastRowAt) / 1000)} s째 오지 않습니다. PING 쓰기는 콘솔에 'PING ${rng?.dst} …'로 남아 있어야 하고, 실패했으면 '쓰기 실패'가 보입니다. 둘 다 있는데 행이 없으면 펌웨어가 BLE로 rng를 내보내지 않는 것입니다 — 콘솔 탭(원문 보기)으로 확인하세요.`} /> : null}
             </View>
-            {proto < 1.26 ? <Text style={{ color: t.warn, fontSize: 12, marginTop: 8 }}>이 노드 펌웨어는 PROTOCOL {target?.vehicle?.hello?.proto ?? '?'} — PING verb(BLE v1.5)가 없어 err로 답할 수 있습니다.</Text> : null}
+            {!target?.vehicle?.hello ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 8 }}>이 링크는 아직 hello를 못 받았습니다 — 콘솔에 'JSON 파싱 실패'가 있으면 노드의 hello 줄이 잘린 것(펌웨어 줄 버퍼), 없으면 재연결하세요.</Text>
+            : proto < 1.26 ? <Text style={{ color: t.warn, fontSize: 12, marginTop: 8 }}>이 노드 펌웨어는 PROTOCOL {target?.vehicle?.hello?.proto ?? '?'} — PING verb(BLE v1.5)가 없어 err로 답할 수 있습니다.</Text> : null}
             {err ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 8 }}>{err}</Text> : null}
             {cmdErr && rng && cmdErr.at > rng.startedAt ? <Banner kind="alert" text={`노드 응답: ${cmdErr.s}`} /> : null}
           </>

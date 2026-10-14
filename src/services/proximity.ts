@@ -23,24 +23,45 @@ export function beepPeriodMs(rssi: number, farDbm: number, nearDbm: number): num
 
 let player: AudioPlayer | null = null;
 let audioReady = false;
+let audioErr: string | null = null;
 async function ensureAudio(): Promise<void> {
-  if (player) return;
+  if (player || audioErr) return;
   try {
     await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers', shouldPlayInBackground: false });
     player = createAudioPlayer(require('../../assets/beep.wav'));
     player.volume = 1;
+    // give the asset a moment to load; a seek on an unloaded player rejects
+    for (let i = 0; i < 20 && !player.isLoaded; i++) await new Promise((r) => setTimeout(r, 100));
     audioReady = true;
   } catch (e: any) {
     audioReady = false;
-    console.log(`[beep] audio unavailable, vibration only: ${e?.message ?? e}`);
+    audioErr = e?.message ?? String(e);
+    console.log(`[beep] audio unavailable: ${audioErr}`);
+    try { useStore.getState().log({ via: 'app', cls: 'err', text: `[beep] 오디오 사용 불가, 진동으로 대체 (1 s 간격): ${audioErr}`, hidden: false }); } catch { /* store */ }
   }
+}
+
+// Vibration is the fallback for a phone whose audio could not start — and even then no more
+// than once a second. A beep that fails to play is simply skipped; a 150 ms vibration storm
+// is worse than silence (2026-10-14 bench).
+let lastVibe = 0;
+function vibeFallback() {
+  const now = Date.now();
+  if (now - lastVibe < 1000) return;
+  lastVibe = now;
+  Vibration.vibrate(40);
 }
 
 function beepOnce() {
   if (audioReady && player) {
-    try { const p = player; void p.seekTo(0).then(() => p.play()).catch(() => Vibration.vibrate(40)); return; } catch { /* fall through */ }
+    const p = player;
+    try {
+      if (p.playing) return; // the previous 60 ms beep has not ended (fastest period is 150 ms)
+      void p.seekTo(0).then(() => p.play()).catch(() => { try { p.play(); } catch { /* skip this beep */ } });
+    } catch { /* skip this beep */ }
+    return;
   }
-  Vibration.vibrate(40);
+  vibeFallback();
 }
 
 let lastRssi: number | null = null;
@@ -87,9 +108,9 @@ export const proximity = {
   /** One beep now — for the settings screen's "test" button. */
   async test(): Promise<void> { await ensureAudio(); beepOnce(); },
   /** For the UI: the period currently in use, or null while silent. */
-  current(): { rssi: number | null; periodMs: number | null; fresh: boolean } {
+  current(): { rssi: number | null; periodMs: number | null; fresh: boolean; audio: 'ok' | 'off' | 'init' } {
     const { gwBeep } = useStore.getState().settings;
     const fresh = lastRssi !== null && Date.now() - lastAt <= BEEP_STALE_MS;
-    return { rssi: lastRssi, periodMs: fresh && lastRssi !== null ? beepPeriodMs(lastRssi, gwBeep.farDbm, gwBeep.nearDbm) : null, fresh };
+    return { rssi: lastRssi, periodMs: fresh && lastRssi !== null ? beepPeriodMs(lastRssi, gwBeep.farDbm, gwBeep.nearDbm) : null, fresh, audio: audioReady ? 'ok' : audioErr ? 'off' : 'init' };
   },
 };

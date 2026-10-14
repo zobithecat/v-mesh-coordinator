@@ -55,7 +55,7 @@ function BeepCard() {
       <Stepper label="비프 시작 (먼 쪽)" value={g.farDbm} min={-130} max={g.nearDbm - 1} onChange={(v) => put({ farDbm: v })} />
       <Stepper label="가장 빠름 (가까운 쪽)" value={g.nearDbm} min={g.farDbm + 1} max={0} onChange={(v) => put({ nearDbm: v })} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
-        <Text style={{ color: t.sub, fontSize: 12, flex: 1 }}>{cur.fresh && cur.rssi !== null ? `지금 ${cur.rssi} dBm · ${cur.periodMs === null ? '범위 밖 (조용)' : `${cur.periodMs} ms 간격`}` : '최근 프레임 없음'}</Text>
+        <Text style={{ color: cur.audio === 'off' ? t.bad : t.sub, fontSize: 12, flex: 1 }}>{cur.fresh && cur.rssi !== null ? `지금 ${cur.rssi} dBm · ${cur.periodMs === null ? '범위 밖 (조용)' : `${cur.periodMs} ms 간격`}` : '최근 프레임 없음'}{cur.audio === 'off' ? ' · 오디오 불가 → 1 s 진동' : ''}</Text>
         <Btn label="비프 테스트" ghost small onPress={() => void proximity.test()} />
       </View>
     </Card>
