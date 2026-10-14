@@ -122,6 +122,9 @@ test('!TX probe: round trip, missing fields, bad seq', () => {
   assert.ok(utf8Encode(line).length + '[P50] '.length <= 60, 'one 60 B chunk with a short sender prefix');
   const p = parseTx(line.slice(4));
   assert.deepEqual(p, { run: 'R1012A', seq: 7, ts: 1760000000, lat: 37.87654, lon: 127.12345, pwr: 14 });
+  // unknown fields go out as '-' (v1.26 as merged) and both '-' and empty parse as null
+  assert.equal(formatTx({ run: 'R1', seq: 1, ts: null, lat: null, lon: null, pwr: null }), '!TX\tR1\t1\t-\t-\t-\t-');
+  assert.deepEqual(parseTx('R1\t1\t-\t-\t-\t-'), { run: 'R1', seq: 1, ts: null, lat: null, lon: null, pwr: null });
   // no fix, no power: empty fields → null
   assert.deepEqual(parseTx('R1\t1\t1760000000\t\t\t'), { run: 'R1', seq: 1, ts: 1760000000, lat: null, lon: null, pwr: null });
   assert.deepEqual(parseTx('R1\t2'), { run: 'R1', seq: 2, ts: null, lat: null, lon: null, pwr: null });

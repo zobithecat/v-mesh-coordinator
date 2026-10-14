@@ -135,7 +135,9 @@ export function parseTx(args: string): TxProbe | null {
   };
 }
 export function formatTx(p: TxProbe): string {
-  const n = (v: number | null, d?: number) => (v === null ? '' : d === undefined ? String(v) : v.toFixed(d));
+  // PROTOCOL v1.26 (as merged): an unknown field is '-', never empty — two adjacent tabs are
+  // the one thing a trimming parser mangles.
+  const n = (v: number | null, d?: number) => (v === null ? '-' : d === undefined ? String(v) : v.toFixed(d));
   return `!TX\t${p.run}\t${p.seq}\t${n(p.ts)}\t${n(p.lat, 5)}\t${n(p.lon, 5)}\t${n(p.pwr)}`;
 }
 

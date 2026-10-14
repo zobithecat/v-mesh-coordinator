@@ -65,6 +65,9 @@ export class VehicleLink implements MeshLink {
     let t = text.trim().replace(/\n/g, ' ');
     if (!t) return;
     t = utf8Truncate(t, MAX_MSG_BYTES);
+    // BLE v1.6: "@<id> …" and "@cancel …" are the addressed family on the MSG verb; a chat that
+    // happens to start that way is escaped with a second '@', which the node strips once.
+    if (/^@([A-Z][0-9A-F]{2}|cancel)\s/i.test(t)) t = '@' + t;
     await this.send('MSG ' + t);
   }
 
