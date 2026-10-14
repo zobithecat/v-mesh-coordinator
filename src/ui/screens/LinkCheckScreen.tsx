@@ -59,6 +59,9 @@ export default function LinkCheckScreen() {
   const there = { rssi: median(ok.map((r) => r.prssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.psnr).filter((x): x is number => x !== null)) };
   const verdict = (m: { rssi: number | null; snr: number | null }) => (m.rssi === null ? null : m.rssi >= MARGIN_RSSI && (m.snr === null || m.snr >= MARGIN_SNR));
   const vHere = verdict(here); const vThere = verdict(there);
+  // SX1262 RSSI saturates near 0 dBm: radios on one desk at +22 dBm read −1 … −10 dBm. A pass
+  // there says nothing about the link — the verdict only means something at the install spots.
+  const saturated = (here.rssi !== null && here.rssi > -30) || (there.rssi !== null && there.rssi > -30);
   const direct = ok.filter((r) => r.hops === 0).length;
 
   return (
@@ -115,7 +118,7 @@ export default function LinkCheckScreen() {
           <KV rows={[
             ['여기서 들은 PONG', here.rssi !== null ? `${here.rssi} dBm · ${here.snr ?? '—'} dB` : '—', vHere === null ? undefined : vHere ? t.good : t.bad],
             ['저쪽이 들은 PING', there.rssi !== null ? `${there.rssi} dBm · ${there.snr ?? '—'} dB` : rows.length ? '— (상대 펌웨어가 PONG에 RSSI를 안 실음)' : '—', vThere === null ? undefined : vThere ? t.good : t.bad],
-            ['판정', vHere === null ? '—' : vHere && vThere !== false ? '홉으로 인정 (양방향 마진 있음)' : '마진 부족 — 릴레이 자리를 옮기세요', vHere === null ? undefined : vHere && vThere !== false ? t.good : t.bad],
+            ['판정', vHere === null ? '—' : saturated ? '근접 포화 (−30 dBm 이상) — 벤치 값, 판정 무의미. 설치 위치에서 다시' : vHere && vThere !== false ? '홉으로 인정 (양방향 마진 있음)' : '마진 부족 — 릴레이 자리를 옮기세요', vHere === null ? undefined : saturated ? t.warn : vHere && vThere !== false ? t.good : t.bad],
           ]} />
           <View style={{ marginTop: 8 }}>
             {rows.slice().reverse().map((r) => (
