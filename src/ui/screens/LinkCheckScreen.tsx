@@ -63,6 +63,10 @@ export default function LinkCheckScreen() {
   // there says nothing about the link — the verdict only means something at the install spots.
   const saturated = (here.rssi !== null && here.rssi > -30) || (there.rssi !== null && there.rssi > -30);
   const direct = ok.filter((r) => r.hops === 0).length;
+  // Relays without a §6 grid slot re-send every frame the instant they hear it; two of them
+  // collide on every forward (2026-10-13 field, 2026-10-14 bench: 3/10 misses with dup 57 / ok 64).
+  const unslotted = Object.values(links).filter((l) => l.state === 'connected' && l.vehicle?.hello?.relay && l.vehicle.hello.slot == null)
+    .map((l) => l.vehicle!.hello!.id);
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
@@ -108,6 +112,7 @@ export default function LinkCheckScreen() {
           </>
         )}
       </Card>
+      {unslotted.length ? <Banner kind="alert" text={`릴레이 켜짐 + 그리드 슬롯 없음: ${unslotted.join(', ')} — 이런 노드는 들은 프레임을 즉시 전부 재전송해 서로 충돌합니다. 상태 탭 → 포워드 그리드에서 슬롯을 주거나(예: GRID 0 2 / GRID 1 2) 릴레이를 하나만 남기세요. 연결되지 않은 릴레이는 여기서 안 보입니다.`} /> : null}
       {rng ? (
         <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${running ? '진행 중' : stalled ? '응답 없음 (노드에서 행이 오지 않음)' : '완료'} · ${hhmm(rng.startedAt)}`}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
