@@ -7,7 +7,8 @@ import { useStore } from '../../store/useStore';
 import { Run, RunRole } from '../../store/types';
 import { Accordion, Banner, Btn, Card, Empty, KV, Pill } from '../components/Base';
 import { dur, hhmm, useTheme } from '../theme';
-import { pdr, recoveryStats, recoveryTimes } from '../../protocol/pdr';
+import { pdr, pdrWindow, recoveryStats, recoveryTimes } from '../../protocol/pdr';
+import { SosBanner } from '../components/SosBanner';
 import { fmtDist } from '../../protocol/geo';
 import { runner, measureNtpOffsetMs } from '../../services/runner';
 import { connections } from '../../ble/connection';
@@ -150,6 +151,7 @@ function RunView({ runId, now, onBack }: { runId: string; now: number; onBack: (
   const run = useStore((s) => s.runs[runId]);
   const activeRunId = useStore((s) => s.activeRunId);
   const rxLog = useStore((s) => s.rxLog);
+  const txLog = useStore((s) => s.txLog);
   const markers = useStore((s) => s.markers);
   const txState = useStore((s) => s.txState);
   const devices = useStore((s) => s.devices);
@@ -162,6 +164,12 @@ function RunView({ runId, now, onBack }: { runId: string; now: number; onBack: (
   const mine = rxLog.filter((x) => x.run === runId);
   const other = active ? rxLog.filter((x) => x.run !== runId && x.rxAt >= run.startedAt).length : 0;
   const p = pdr(runId, mine, run.plan.count);
+  const w = pdrWindow(runId, mine);
+  const partials = mine.filter((x) => x.partial).length;
+  const hopMix = [0, 1, 2].map((h) => mine.filter((x) => x.hops === h).length);
+  const lat = mine.filter((x) => x.txTs > 0).map((x) => x.rxAt - x.txTs * 1000).sort((a, b) => a - b);
+  const latMed = lat.length ? lat[Math.floor(lat.length / 2)] : null;
+  const sent = txLog.filter((x) => x.run === runId);
   const pct = p.pdr * 100;
   const pdrColor = p.received === 0 ? t.sub : pct >= 99 ? t.good : pct >= 95 ? t.warn : t.bad;
   const last = mine.length ? mine.reduce((a, b) => (a.rxAt > b.rxAt ? a : b)) : null;
@@ -195,7 +203,7 @@ function RunView({ runId, now, onBack }: { runId: string; now: number; onBack: (
         ]} />
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           {active ? <Btn label={run.role === 'tx' ? '송신 정지' : '기록 정지'} danger small onPress={stop} /> : null}
-          <Btn label="CSV 내보내기" small ghost={active} disabled={mine.length + mk.length === 0 && run.role !== 'tx'} onPress={() => void shareTextFile(runCsvName(runId), runCsv(runId))} />
+          <Btn label="CSV 내보내기" small ghost={active} disabled={mine.length + mk.length + sent.length === 0} onPress={() => void shareTextFile(runCsvName(runId), runCsv(runId))} />
           {!active ? <Btn label="삭제" ghost small danger onPress={remove} /> : null}
           <Btn label="목록" ghost small onPress={onBack} />
         </View>
@@ -208,6 +216,7 @@ function RunView({ runId, now, onBack }: { runId: string; now: number; onBack: (
             <Text style={{ color: t.sub, fontSize: 14 }}>/ {run.plan.count} 전송{tx.errors ? ` · 오류 ${tx.errors}` : ''}</Text>
           </View>
           <KV rows={[
+            ['보낸 기록', sent.length ? `${sent.length}건 · ${sent[sent.length - 1].mode === 'l1' ? 'TX verb (1프레임 L1)' : '채팅 본문 (3프레임)'}` : '—'],
             ['다음 패킷', active && tx.nextAt ? `${Math.max(0, Math.round((tx.nextAt - now) / 1000))} s` : '—'],
             ['마지막 오류', tx.lastErr ?? '없음', tx.lastErr ? t.bad : undefined],
           ]} />
@@ -228,6 +237,10 @@ function RunView({ runId, now, onBack }: { runId: string; now: number; onBack: (
             ['홉', last ? (last.hops === 0 ? '직접' : last.hops > 0 ? `${last.hops}홉 경유` : '미상') : '—'],
             ['송신 폰과의 거리', last?.distM != null ? fmtDist(last.distM) : '— (양쪽 GPS 필요)'],
             ['최대 거리', mine.some((x) => x.distM != null) ? fmtDist(Math.max(...mine.map((x) => x.distM ?? 0))) : '—'],
+            ['기록 창 안 PDR', w.expected ? `${w.received}/${w.expected} = ${(w.pdr * 100).toFixed(1)} % (seq ${w.from}–${w.to})` : '—', w.expected ? (w.pdr >= 0.99 ? t.good : w.pdr >= 0.95 ? t.warn : t.bad) : undefined],
+            ['홉 분포 (직접 / 1 / 2)', mine.length ? `${hopMix[0]} / ${hopMix[1]} / ${hopMix[2]}${mine.length - hopMix[0] - hopMix[1] - hopMix[2] ? ` / 미상 ${mine.length - hopMix[0] - hopMix[1] - hopMix[2]}` : ''}` : '—'],
+            ['잘린 패킷', partials ? `${partials}개 — 송신 노드 이름이 길어 2청크, 또는 펌웨어에 TX verb 없음` : '0', partials ? t.warn : undefined],
+            ['송신→수신 지연 중앙값', latMed !== null ? `${(latMed / 1000).toFixed(1)} s` : '—'],
           ]} />
           {other ? <Text style={{ color: t.warn, fontSize: 11, marginTop: 4 }}>다른 런 ID의 패킷 {other}개가 들어오고 있습니다 — 송신 폰과 런 ID가 다른지 확인하세요.</Text> : null}
           {p.missing.length ? (
@@ -284,6 +297,7 @@ export default function RunScreen() {
   const list = Object.values(runs).sort((a, b) => b.startedAt - a.startedAt);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
+      <SosBanner />
       {shown && runs[shown] ? <RunView runId={shown} now={now} onBack={() => setSelected(null)} /> : <Setup onStarted={setSelected} />}
       {!shown && list.length ? (
         <Card title={`지난 런 ${list.length}개`}>

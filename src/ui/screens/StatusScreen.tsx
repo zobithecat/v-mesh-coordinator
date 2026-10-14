@@ -8,6 +8,7 @@ import { dur, fmt, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
 import { battPct } from '../../protocol/l1';
 import { isMaskLink } from '../kind';
+import { SosBanner } from '../components/SosBanner';
 
 function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now());
@@ -19,6 +20,42 @@ function useNow(ms = 1000) {
  * LoRa TX power — `PWR <dBm>` (BLE_LINK: proposed, not in any firmware yet). The node answers
  * a verb it does not know with `err`, which lands in vehicle.lastCmdErr; shown here for 8 s.
  */
+/** §6 forward grid (BLE v1.5 GRID <r> <R>): this node's slot and the deployment's forwarder count. */
+function ForwardGrid({ l }: { l: LinkInfo }) {
+  const t = useTheme();
+  const h = l.vehicle?.hello ?? null;
+  const links = useStore((s) => s.links);
+  const [r, setR] = useState(h?.slot != null ? String(h.slot) : '-');
+  const [R, setRR] = useState(h?.fwd_n != null ? String(h.fwd_n) : '2');
+  useEffect(() => { if (h?.slot !== undefined) setR(h.slot === null ? '-' : String(h.slot)); if (h?.fwd_n !== undefined) setRR(String(h.fwd_n)); }, [h?.slot, h?.fwd_n]);
+  const proto = parseFloat(String(h?.proto ?? '0'));
+  const taken = Object.values(links).filter((x) => x.deviceId !== l.deviceId && x.state === 'connected' && x.vehicle?.hello?.slot != null).map((x) => `${x.vehicle!.hello!.id}:${x.vehicle!.hello!.slot}`);
+  const dup = r !== '-' && taken.some((x) => x.endsWith(`:${r}`));
+  return (
+    <>
+      <Text style={[st.sub, { color: t.sub }]}>포워드 그리드 (GRID 슬롯 / 포워더 수)</Text>
+      <KV rows={[
+        ['이 노드', h?.slot === undefined ? (proto >= 1.26 ? '미설정' : '펌웨어가 GRID를 모름') : h.slot === null ? `포워더 아님 · R=${h.fwd_n ?? '?'}` : `슬롯 ${h.slot} / R=${h.fwd_n ?? '?'}`],
+        ...(taken.length ? [['연결된 다른 노드의 슬롯', taken.join(', ')] as [string, string]] : []),
+      ]} />
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 6 }}>
+        <Text style={{ color: t.sub, fontSize: 13 }}>슬롯</Text>
+        <TextInput value={r} onChangeText={setR} maxLength={1} placeholder="-" placeholderTextColor={t.sub}
+          style={[st.input, { flex: 0, width: 56, color: dup ? t.bad : t.ink, backgroundColor: t.bg, borderColor: dup ? t.bad : t.line, textAlign: 'center' }]} />
+        <Text style={{ color: t.sub, fontSize: 13 }}>R</Text>
+        <TextInput value={R} onChangeText={setRR} maxLength={1} keyboardType="number-pad" placeholderTextColor={t.sub}
+          style={[st.input, { flex: 0, width: 56, color: t.ink, backgroundColor: t.bg, borderColor: t.line, textAlign: 'center' }]} />
+        <View style={{ flex: 1 }} />
+        <Btn label="적용" ghost small disabled={dup || !(Number(R) >= 1 && Number(R) <= 4) || !(r === '-' || (Number(r) >= 0 && Number(r) < Number(R)))}
+          onPress={() => void connections.link(l.deviceId)?.command(`GRID ${r === '-' ? '-' : Number(r)} ${Number(R)}`)} />
+      </View>
+      <Text style={{ color: dup ? t.bad : t.sub, fontSize: 11, marginTop: 4 }}>
+        {dup ? '그 슬롯은 연결된 다른 노드가 쓰고 있습니다 — 두 릴레이가 한 슬롯이면 10-13의 충돌이 그대로 납니다.' : '릴레이마다 0…R−1 중 유일한 슬롯, 엔드포인트는 "-". R은 플릿의 포워더 수로 모든 노드가 같아야 합니다 (송신 간격·PING 하한이 여기서 나옵니다).'}
+      </Text>
+    </>
+  );
+}
+
 function TxPower({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
   const h = l.vehicle?.hello ?? null;
@@ -324,6 +361,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         ]} />
         {!hasGas ? <Btn label="HB 비콘 지금 보내기" ghost small style={{ marginTop: 8, alignSelf: 'flex-start' }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
         <TxPower l={l} now={now} />
+        <ForwardGrid l={l} />
         <Text style={[st.sub, { color: t.sub }]}>내 위치 공유 (!POS)</Text>
         <KV rows={[
           ['공유', sharePosition ? '켬 — 1분마다 폰 위치를 노드에 전달' : '꺼짐 (설정 → 지도에서 켜기)', sharePosition ? t.good : undefined],
@@ -369,6 +407,7 @@ export default function StatusScreen() {
   const setCollapsed = useStore((s) => s.setCollapsed);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      <SosBanner />
       {live.map((a) => (
         <Banner key={a.id} kind="alert" onPress={() => clearAlert(a.id)}
           text={`${a.mtype === 'T' ? '[훈련] ' : ''}재난경보 (${a.from}) · 심각도 ${a.sev} — ${a.text}`} />

@@ -248,6 +248,24 @@ class ConnectionManager {
     }
   }
 
+  /** BLE v1.6: one addressed !MSG with a receipt. The node picks the mid; the tx echo binds it to this bubble. */
+  async sendAddressed(deviceId: string, dst: string, text: string): Promise<void> {
+    const link = this.link(deviceId);
+    if (!link) throw new Error('연결된 장치가 없습니다');
+    const d = dst.trim().toUpperCase();
+    if (!/^[A-Z][0-9A-F]{2}$/.test(d)) throw new Error('수신자는 라우팅 id (예: P53)');
+    if (d === link.selfNodeId) throw new Error('자기 자신에게는 보낼 수 없습니다');
+    const t = text.trim().replace(/\n/g, ' ');
+    if (!t) return;
+    const st = this.S();
+    st.addMessage({
+      id: `tx-${Date.now()}`, dir: 'tx', from: 'me', fromName: null, text: t, rssi: null, snr: null, hops: 0,
+      at: Date.now(), partial: false, pending: true, via: deviceId, kind: 'amsg', dst: d,
+    });
+    await link.command(`MSG @${d} ${t}`);
+    st.log({ via: deviceId, cls: 'me', text: `(→ ${d}) ${t}`, hidden: false });
+  }
+
   /** Combo node only: send over BLE mesh instead of LoRa (MMSG). */
   async sendMeshChat(deviceId: string, text: string): Promise<void> {
     const link = this.link(deviceId);

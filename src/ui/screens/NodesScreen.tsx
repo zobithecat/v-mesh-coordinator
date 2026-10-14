@@ -4,6 +4,7 @@ import { useStore } from '../../store/useStore';
 import { Banner, Btn, Card, Empty } from '../components/Base';
 import { NodeRow } from '../components/NodeRow';
 import { useTheme } from '../theme';
+import { SosBanner } from '../components/SosBanner';
 
 export default function NodesScreen() {
   const t = useTheme();
@@ -16,6 +17,7 @@ export default function NodesScreen() {
   const online = list.filter((n) => n.online).length;
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      <SosBanner />
       <Card title={`주변 LoRa 노드${list.length ? ` · ${online}/${list.length} 온라인` : ''}`}>
         {list.length === 0
           ? <Empty text={'아직 들린 노드가 없습니다.\nHB는 60초마다 나오니 장치를 연결하고 잠시 기다려 보세요.'} />

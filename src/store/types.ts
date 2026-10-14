@@ -89,6 +89,28 @@ export interface VehicleStatus {
   relay?: boolean;
   fwd?: number; // frames forwarded since boot
   ttl?: number;
+  // BLE v1.5 / v1.6
+  profile?: 'normal' | 'sos';
+  profile_left_s?: number | null;
+  sos?: string | null; // alarm letter this node is calling with
+  pwr?: number;
+  pend?: number; // addressed messages awaiting a receipt
+}
+
+/** One row of a BLE v1.5 `PING` link check (`t:"rng"`). */
+export interface RngRow {
+  seq: number; dst: string; ok: boolean; late: boolean;
+  rssi: number | null; snr: number | null; // the PONG at us
+  prssi: number | null; psnr: number | null; // the PING at them (PONG's optional pair)
+  hops: number; ttl: number | null; rttMs: number | null; at: number;
+}
+export interface RngTest { dst: string; rows: RngRow[]; n: number; okn: number; total: number; startedAt: number; running: boolean }
+export interface ProfileEvent { profile: 'normal' | 'sos'; inS: number; holdMin: number | null; by: string; at: number }
+
+/** A `!SOS` distress call as seen from this phone, one per (from, alarm). */
+export interface SosCall {
+  from: string; alarm: string; lat: number | null; lon: number | null; batt: number | null; text: string;
+  rssi: number | null; snr: number | null; hops: number; firstAt: number; lastAt: number; copies: number; via: string; cleared: boolean;
 }
 
 export interface VehicleHello {
@@ -116,6 +138,12 @@ export interface VehicleHello {
   evac?: boolean;
   relay?: boolean; // §6 relay role on (BLE v1.4); absent = firmware without RELAY/TTL
   ttl?: number; // ttl cap for frames this node originates, 1–3
+  // BLE v1.5 / v1.6
+  slot?: number | null; // §6 forward-grid slot (null = not a forwarder)
+  fwd_n?: number; // forwarders in the deployment (R)
+  pwr_max?: number; // dBm the module can do
+  sos?: boolean; // implements the SOS profile + CAD rendezvous
+  amsg?: boolean; // implements !MSG / !ACK
 }
 
 /** One finished Channel Sounding visit (`t:"cs"`). */
@@ -133,6 +161,8 @@ export interface LinkInfo {
     lastCs?: CsVisit | null; csVisits?: CsVisit[]; lastCfg?: Record<string, unknown> | null;
     /** The node's last `err` reply (a verb it does not know, a full queue…), for the UI to react to. */
     lastCmdErr?: { s: string; at: number } | null;
+    rng?: RngTest | null; // BLE v1.5 link check in progress / last result
+    lastProfile?: ProfileEvent | null;
   };
   noteCount?: number;
 }
@@ -172,9 +202,12 @@ export interface ChatMessage {
   partial: boolean;
   pending: boolean;
   via: string;
-  /** Mesh chat: the node retransmits until a receipt arrives (≈ 1 min). */
-  kind?: 'lora' | 'mesh';
+  /** Mesh chat: the node retransmits until a receipt arrives (≈ 1 min). 'amsg' = addressed !MSG (BLE v1.6). */
+  kind?: 'lora' | 'mesh' | 'amsg';
   failed?: boolean; // no receipt within the retry window
+  dst?: string; // amsg: the one node it was for
+  mid?: string; // amsg: the node's message id (assigned on the tx echo)
+  tries?: number; // amsg: sends so far
 }
 
 export interface AlertItem {
@@ -221,7 +254,11 @@ export interface RxSample {
   txLat: number | null; txLon: number | null;
   rxLat: number | null; rxLon: number | null; distM: number | null;
   via: string;
+  partial?: boolean; // the probe arrived truncated (a chunk was lost)
 }
+
+/** One probe this phone's node sent (the sender's own log, so CSVs merge on (run, seq)). */
+export interface TxSample { run: string; seq: number; at: number; lat: number | null; lon: number | null; pwr: number | null; via: string; mode: 'l1' | 'chat' }
 
 export interface RunMarker { run: string; at: number; kind: 'relay_off' | 'relay_on' | 'recovered' | 'note'; text?: string }
 

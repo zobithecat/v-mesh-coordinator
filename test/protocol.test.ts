@@ -115,7 +115,19 @@ test('geo: 신논현역 → 논현역 ≈ 0.95 km', () => {
 });
 
 import { parseTx, formatTx } from '../src/protocol/l1';
-import { pdr, recoveryTimes, recoveryStats } from '../src/protocol/pdr';
+import { pdr, pdrWindow, recoveryTimes, recoveryStats } from '../src/protocol/pdr';
+import { parseSos } from '../src/protocol/l1';
+test('pdrWindow: late start / early stop are not losses; !SOS parser', () => {
+  const s = (seq: number) => ({ run: 'A', seq, rxAt: seq * 1000 });
+  const w = pdrWindow('A', [s(6), s(7), s(9), s(11)]);
+  assert.equal(w.from, 6); assert.equal(w.to, 11); assert.equal(w.expected, 6); assert.equal(w.received, 4);
+  assert.deepEqual(w.missing, [8, 10]);
+  assert.equal(pdrWindow('A', []).expected, 0);
+  const c = parseSos('P50\tA\t37.86748\t127.15931\t78\tTRAPPED 2F');
+  assert.deepEqual(c, { id: 'P50', alarm: 'A', lat: 37.86748, lon: 127.15931, batt: 78, text: 'TRAPPED 2F' });
+  assert.deepEqual(parseSos('P50\tB\t-\t-\t-\t'), { id: 'P50', alarm: 'B', lat: null, lon: null, batt: null, text: '' });
+  assert.equal(parseSos(''), null);
+});
 test('!TX probe: round trip, missing fields, bad seq', () => {
   const line = formatTx({ run: 'R1012A', seq: 7, ts: 1760000000, lat: 37.87654, lon: 127.12345, pwr: 14 });
   assert.equal(line, '!TX\tR1012A\t7\t1760000000\t37.87654\t127.12345\t14');

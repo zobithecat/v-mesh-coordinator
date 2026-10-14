@@ -16,6 +16,9 @@
 | 콘솔 | 메시 라인 원문 (비콘·중복 숨김 토글) |
 | 필드 실험 런 | 실험 탭: 송신 폰이 `!TX` 프로브 n개를 쏘고 수신 폰이 패킷 단위 로그(RSSI/SNR/홉/거리)로 PDR·누락·자가회복 시간을 계산, 런별 CSV. 절차는 `docs/field-test/RUNBOOK.md` |
 | 근접 비프 | 고른 노드의 직접 RSSI가 셀수록 빨라지는 가이거 비프 (설정) |
+| 링크 점검 | 더보기 → 링크 점검: 주소지정 `PING` n회, PONG의 양방향 RSSI/SNR로 홉 마진 판정 (BLE v1.5, PROTOCOL §10 v1.26) |
+| 비상 (SOS) | 🆘 프리셋 2단계 확인 → 노드가 `!EM`·`!SOS` (BLE v1.5 `SOS`), 모든 화면 상단 배너에 프로파일·남은 시간·받은 호출, 정상 복귀/호출 끝 버튼 |
+| 개인 메시지 | 채팅의 "→ 노드" 칩으로 `MSG @<dst>` 1프레임 유니캐스트, 영수증(도달 확인/미도달) 버블 (BLE v1.6, PROTOCOL v1.27) |
 
 프로토콜 정본: `gopher-over-lora/lora/PROTOCOL.md` **v1.23**. 폰 쪽 엔드포인트 구현은
 `src/protocol/` (봉투 §4 · 클래스 §5 · dedup §7 · 재조립 idle 20 s v1.19 · 홉 산술 §10).
@@ -45,7 +48,7 @@ src/services/
   watchdog.ts               N분 무음 → 노드 끊김 판정 (15 s 주기)
   background.ts             expo-background-task: 앱이 깨어 있지 않을 때의 끊김 판정 폴백
   location.ts               핀용 위치 (last known → 8 s 제한 fresh fix)
-  runner.ts                 런 송신기: 간격마다 !TX 프로브를 채팅 본문으로 송신, keep-awake, 백그라운드 일시정지 마커
+  runner.ts                 런 송신기: 간격마다 !TX 프로브 — 펌웨어 PROTOCOL ≥ 1.26이면 TX verb(1프레임), 아니면 채팅 본문 — keep-awake, 백그라운드 일시정지 마커
   runlog.ts                 런 CSV (메타 # 줄 + rx/marker 행), 자동 런 ID
   proximity.ts              가이거 비프 (expo-audio, RSSI → 주기)
 src/store/                  zustand + AsyncStorage persist (장치·노드·메시지·경보·설정)

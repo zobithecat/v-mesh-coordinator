@@ -53,6 +53,20 @@ export function recoveryTimes(run: string, markers: MarkerLike[], samples: RxLik
   return out;
 }
 
+/**
+ * PDR over the window this receiver actually covered: first received seq … last received seq.
+ * An observer that started late or stopped early is not charged for the probes it could not
+ * have heard; what it is charged for is every gap between its first and last.
+ */
+export function pdrWindow(run: string, samples: RxLike[]): PdrResult & { from: number; to: number } {
+  const seqs = samples.filter((s) => s.run === run).map((s) => s.seq);
+  if (seqs.length === 0) return { ...pdr(run, [], 0), from: 0, to: 0 };
+  const from = Math.min(...seqs); const to = Math.max(...seqs);
+  const shifted = samples.filter((s) => s.run === run).map((s) => ({ ...s, seq: s.seq - from + 1 }));
+  const r = pdr(run, shifted, to - from + 1);
+  return { ...r, missing: r.missing.map((m) => m + from - 1), from, to };
+}
+
 export function recoveryStats(times: number[]): { n: number; meanMs: number | null; maxMs: number | null } {
   if (times.length === 0) return { n: 0, meanMs: null, maxMs: null };
   const sum = times.reduce((a, b) => a + b, 0);

@@ -92,6 +92,15 @@ export async function runBackgroundSelfTest(): Promise<void> {
 const nodeLabel = (n: MeshNode) => (n.name ? `${n.name} (${n.id})` : n.id);
 
 export const notify = {
+  /** A !SOS distress call (new, or a copy after silence). Time-sensitive like a real alert. */
+  sos(from: string, text: string, where: string | null) {
+    void post(`sos-${from}`, CH.alerts, `🆘 구조 요청: ${from}`, `${text || '(내용 없음)'}${where ? ` · ${where}` : ''}`, { important: true });
+  },
+  /** The fleet moved profiles (SOS ↔ normal). */
+  profile(name: string, profile: 'normal' | 'sos', by: string) {
+    void post(`profile-${name}`, CH.link, profile === 'sos' ? `${name}: SOS 프로파일로 전환` : `${name}: 정상 프로파일 복귀`,
+      profile === 'sos' ? `최대 출력·SF12. 채팅 없음, !SOS/!EM/!POS/!AL만 (${by})` : `by ${by}`, { important: profile === 'sos' });
+  },
   newNode(n: MeshNode, viaName: string) {
     if (!useStore.getState().settings.notifyNewNode) return;
     const hop = n.hops === 0 ? '직접' : n.hops > 0 ? `${n.hops}홉 경유` : '';

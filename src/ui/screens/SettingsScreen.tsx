@@ -92,6 +92,7 @@ export default function SettingsScreen() {
         <Btn label="장치 관리 / 검색" onPress={() => nav.navigate('Devices')} />
         <Btn label="콘솔 (메시 원문)" ghost style={{ marginTop: 8 }} onPress={() => nav.navigate('Console')} />
         <Btn label="CS 거리 보정 (두 노드 고르기)" ghost style={{ marginTop: 8 }} onPress={() => nav.navigate('CsCal')} />
+        <Btn label="링크 점검 (PING ↔ PONG, 양방향 마진)" ghost style={{ marginTop: 8 }} onPress={() => nav.navigate('LinkCheck')} />
       </Card>
       <Card title="푸시 알림">
         <Row label="새 LoRa 노드 발견" hint="처음 들리는 routing id마다 1회" value={s.notifyNewNode} onChange={toggle('notifyNewNode')} />

@@ -4,7 +4,8 @@ import { NUS_RX, NUS_SVC, NUS_TX } from './uuids';
 import { b64ToBytes, bytesToB64, utf8Encode, Utf8Stream } from './codec';
 import { LinkEvents, MeshLink } from './link';
 import { useStore } from '../store/useStore';
-import { CsVisit, VehicleHello, VehicleStatus } from '../store/types';
+import { CsVisit, ProfileEvent, RngTest, VehicleHello, VehicleStatus } from '../store/types';
+import { notify } from '../services/notifications';
 import { hopsFor } from '../protocol/envelope';
 import { utf8Truncate } from '../protocol/mesh';
 
@@ -29,6 +30,8 @@ export class VehicleLink implements MeshLink {
   private lastCs: CsVisit | null = null;
   private csVisits: CsVisit[] = [];
   private lastCfg: Record<string, unknown> | null = null;
+  private rng: RngTest | null = null;
+  private lastProfile: ProfileEvent | null = null;
 
   constructor(readonly deviceId: string, private ev: LinkEvents) {}
 
@@ -75,6 +78,17 @@ export class VehicleLink implements MeshLink {
     await this.send(cmd);
   }
 
+  /** BLE v1.5 link check: `PING <dst> [n] [cadence_s]`; rows arrive as `t:"rng"`. */
+  async startLinkCheck(dst: string, n = 10, cadenceS = 10): Promise<void> {
+    this.rng = { dst, rows: [], n: 0, okn: 0, total: n, startedAt: Date.now(), running: true };
+    this.setVehicle({});
+    await this.send(`PING ${dst} ${n} ${cadenceS}`);
+  }
+  async stopLinkCheck(): Promise<void> {
+    if (this.rng) { this.rng = { ...this.rng, running: false }; this.setVehicle({}); }
+    await this.send('PING stop');
+  }
+
   /** Long commands go out as several ≤100 B writes; the pager accumulates until '\n'. Serialized. */
   private send(cmd: string): Promise<void> {
     const bytes = utf8Encode(cmd + '\n');
@@ -92,7 +106,7 @@ export class VehicleLink implements MeshLink {
     const st = useStore.getState();
     const prev = st.links[this.deviceId]?.vehicle ?? { hello: null, status: null, lastBeacon: null, beaconCount: 0 };
     st.setLink(this.deviceId, {
-      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs, csVisits: this.csVisits, lastCfg: this.lastCfg },
+      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs, csVisits: this.csVisits, lastCfg: this.lastCfg, rng: this.rng, lastProfile: this.lastProfile },
     });
     this.ev.statusChanged();
   }
@@ -134,6 +148,13 @@ export class VehicleLink implements MeshLink {
       case 'msg': {
         const ageS: number = m.age ?? 0;
         if (m.dir === 'tx') {
+          // BLE v1.6: an addressed message's echo carries mid/tries/state and is re-emitted on every change
+          if (m.mid !== undefined) {
+            useStore.getState().bindAmsg(this.deviceId, String(m.mid), m.tries, m.state === 'acked' || m.state === 'undelivered' ? m.state : 'sent');
+            if (m.state === 'acked') this.ev.log('sys', `!MSG #${m.mid} → ${m.dst ?? '?'} 도달 확인 (${m.tries ?? '?'}회)`, true);
+            else if (m.state === 'undelivered') this.ev.log('err', `!MSG #${m.mid} → ${m.dst ?? '?'} 미도달 (${m.tries ?? 3}회 송신)`);
+            break;
+          }
           // our own history on reconnect — shown once as a sent bubble if it is not already there
           if (ageS > 0) this.ev.log('sys', `(기록) 보낸 메시지: ${m.text}`, true);
           break;
@@ -141,7 +162,49 @@ export class VehicleLink implements MeshLink {
         this.ev.message(m.text, {
           src: m.from, rssi: m.rssi ?? null, snr: m.snr ?? null, ttl: m.ttl ?? 3,
           hops: typeof m.hops === 'number' ? m.hops : hopsFor('TEXT', m.ttl ?? 3), partial: !!m.partial, ageS,
+          ...(m.mid !== undefined ? { mid: String(m.mid), dst: m.dst } : {}),
         });
+        break;
+      }
+      case 'rng': {
+        // BLE v1.5: one row per seq of our own PING test
+        const row = {
+          seq: Number(m.seq), dst: String(m.dst ?? this.rng?.dst ?? '?'), ok: !!m.ok, late: !!m.late,
+          rssi: m.rssi ?? null, snr: m.snr ?? null, prssi: m.prssi ?? null, psnr: m.psnr ?? null,
+          hops: typeof m.hops === 'number' ? m.hops : -1, ttl: m.ttl ?? null, rttMs: m.rtt_ms ?? null, at: Date.now(),
+        };
+        const cur = this.rng ?? { dst: row.dst, rows: [], n: 0, okn: 0, total: 10, startedAt: Date.now(), running: true };
+        const rows = [...cur.rows.filter((r) => r.seq !== row.seq), row].sort((a, b) => a.seq - b.seq);
+        const n = m.n ?? rows.length; const okn = m.okn ?? rows.filter((r) => r.ok).length;
+        this.rng = { ...cur, rows, n, okn, running: rows.length < cur.total };
+        this.ev.log('sys', `PING ${row.dst} #${row.seq}: ${row.ok ? `OK${row.late ? ' (늦음)' : ''} · ${row.rssi ?? '—'} dBm/${row.snr ?? '—'} dB 여기 · ${row.prssi ?? '—'} dBm/${row.psnr ?? '—'} dB 저쪽 · ${row.hops < 0 ? '?' : row.hops}홉 · ${row.rttMs ?? '—'} ms` : '응답 없음'}`, true);
+        this.setVehicle({});
+        break;
+      }
+      case 'probe': {
+        // BLE v1.5: a !TX probe left (tx) or arrived (rx). An rx row is the L1 line, re-dispatched as one.
+        if (m.dir === 'tx') { this.ev.log('L1', `(송신) !TX ${m.run} #${m.seq}`, true); break; }
+        const f = (v: unknown) => (v === null || v === undefined || v === '' ? '-' : String(v));
+        this.ev.l1('TX', `${f(m.run)}\t${f(m.seq)}\t${f(m.ts)}\t${f(m.lat)}\t${f(m.lon)}\t${f(m.pwr)}`, {
+          src: String(m.from ?? '?'), rssi: m.rssi ?? null, snr: m.snr ?? null, ttl: m.ttl ?? 3,
+          hops: typeof m.hops === 'number' ? m.hops : -1, ageS: m.age ?? 0,
+        });
+        break;
+      }
+      case 'sos': {
+        const f = (v: unknown) => (v === null || v === undefined || v === '' ? '-' : String(v));
+        this.ev.l1('SOS', `${f(m.from)}\t${f(m.alarm)}\t${f(m.lat)}\t${f(m.lon)}\t${f(m.batt)}\t${m.text ?? ''}`, {
+          src: String(m.from ?? '?'), rssi: m.rssi ?? null, snr: m.snr ?? null, ttl: m.ttl ?? 3,
+          hops: typeof m.hops === 'number' ? m.hops : -1, ageS: m.age ?? 0,
+        });
+        break;
+      }
+      case 'profile': {
+        const profile = m.profile === 'sos' ? 'sos' : 'normal';
+        this.lastProfile = { profile, inS: Number(m.in_s ?? 0), holdMin: m.hold_min ?? null, by: String(m.by ?? '?'), at: Date.now() };
+        this.ev.log(profile === 'sos' ? 'err' : 'sys', `PHY 프로파일 → ${profile}${this.lastProfile.inS ? ` (${this.lastProfile.inS}초 뒤)` : ''}${m.hold_min ? ` · ${m.hold_min}분 유지` : ''} · by ${this.lastProfile.by}`);
+        if (!this.lastProfile.inS) notify.profile(this.hello?.name || this.hello?.id || this.deviceId, profile, this.lastProfile.by);
+        this.setVehicle({});
         break;
       }
       case 'al':
@@ -160,7 +223,7 @@ export class VehicleLink implements MeshLink {
         this.setVehicle({});
         break;
       case 'pong':
-        this.ev.log('sys', `Range PING #${m.seq}에 응답함 (${m.n}회째)`);
+        this.ev.log('sys', `Range PING #${m.seq}에 응답함 (${m.n}회째)${m.from ? ` ← ${m.from}` : ''}${m.rssi !== undefined ? ` · ${m.rssi} dBm/${m.snr ?? '—'} dB` : ''}`);
         break;
       case 'cs':
         // one finished Channel Sounding visit (combo node): peer id + three distance estimates
@@ -198,6 +261,8 @@ export class VehicleLink implements MeshLink {
         if (m.cs_cal_cm !== undefined) this.ev.log('sys', `CS 보정 저장: ${m.cs_cal_cm} cm (${m.samples}회, 피어 ${m.peer})`);
         if (m.relay !== undefined) { this.ev.log('sys', `LoRa 릴레이 ${m.relay ? '켬' : '끔'} (즉시 적용)`); if (this.hello) this.hello = { ...this.hello, relay: m.relay }; }
         if (m.ttl !== undefined) { this.ev.log('sys', `ttl 상한 → ${m.ttl} (즉시 적용)`); if (this.hello) this.hello = { ...this.hello, ttl: m.ttl }; }
+        if (m.slot !== undefined || m.fwd_n !== undefined) { this.ev.log('sys', `포워드 그리드: 슬롯 ${m.slot ?? '-'} / 포워더 ${m.fwd_n ?? '?'}대`); if (this.hello) this.hello = { ...this.hello, slot: m.slot ?? null, fwd_n: m.fwd_n ?? this.hello.fwd_n }; }
+        if (m.pwr !== undefined && m.node_id === undefined) { this.ev.log('sys', `TX 출력 → ${m.pwr} dBm`); if (this.hello) this.hello = { ...this.hello, dbm: m.pwr }; }
         if (this.hello) this.setVehicle({ hello: this.hello });
         this.setVehicle({});
         break;

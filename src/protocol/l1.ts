@@ -141,6 +141,20 @@ export function formatTx(p: TxProbe): string {
   return `!TX\t${p.run}\t${p.seq}\t${n(p.ts)}\t${n(p.lat, 5)}\t${n(p.lon, 5)}\t${n(p.pwr)}`;
 }
 
+// ---- !SOS  (v1.26, SOS profile) ----
+// !SOS\t<id>\t<alarm>\t<lat>\t<lon>\t<batt>\t<text>   text is the last field (may contain tabs)
+export interface SosReport { id: string; alarm: string; lat: number | null; lon: number | null; batt: number | null; text: string }
+export function parseSos(args: string): SosReport | null {
+  const f = splitTabs(args, 5);
+  if (f.length < 2 || !f[0]) return null;
+  const lat = num(f[2]); const lon = num(f[3]);
+  return {
+    id: f[0], alarm: f[1] || '?',
+    lat: lat !== null && Math.abs(lat) <= 90 ? lat : null, lon: lon !== null && Math.abs(lon) <= 180 ? lon : null,
+    batt: num(f[4]), text: f[5] ?? '',
+  };
+}
+
 // ---- !RB  (v1.11) ----
 export interface RouterBeacon {
   caps: string;

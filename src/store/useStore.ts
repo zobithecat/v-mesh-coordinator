@@ -3,8 +3,9 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AlertItem, ChatMessage, ConsoleLine, DEFAULT_SETTINGS, FootSample, KnownDevice, LinkInfo, MeshNode, Run, RunMarker,
-  RxSample, Settings, TxState,
+  RxSample, Settings, SosCall, TxSample, TxState,
 } from './types';
+const MAX_SOS = 50;
 
 const MAX_MESSAGES = 500;
 const MAX_ALERTS = 100;
@@ -49,7 +50,15 @@ interface State {
   // field-test run mode
   runs: Record<string, Run>;
   rxLog: RxSample[];
+  txLog: TxSample[];
   markers: RunMarker[];
+  sosCalls: SosCall[];
+  addTx: (s: TxSample) => void;
+  /** A !SOS copy arrived: one row per (from, alarm), counted. Returns true when the call is new. */
+  upsertSos: (c: Omit<SosCall, 'firstAt' | 'lastAt' | 'copies' | 'cleared'> & { at: number }) => boolean;
+  clearSos: (from: string, alarm: string) => void;
+  /** Addressed-message echo from the node (BLE v1.6): bind the mid to the pending bubble, then track its state. */
+  bindAmsg: (via: string, mid: string, tries: number | undefined, state: 'sent' | 'acked' | 'undelivered') => void;
   activeRunId: string | null;
   txState: TxState | null;
   startRun: (r: Run) => void;
@@ -115,7 +124,41 @@ export const useStore = create<State>()(
 
       runs: {},
       rxLog: [],
+      txLog: [],
       markers: [],
+      sosCalls: [],
+      addTx: (x) =>
+        set((s) => {
+          let txLog = [...s.txLog, x];
+          const mine = txLog.filter((y) => y.run === x.run).length;
+          if (mine > MAX_RX_PER_RUN) { let drop = mine - MAX_RX_PER_RUN; txLog = txLog.filter((y) => (y.run === x.run && drop > 0 ? (drop--, false) : true)); }
+          return { txLog };
+        }),
+      upsertSos: (c) => {
+        const s = get();
+        const i = s.sosCalls.findIndex((x) => x.from === c.from && x.alarm === c.alarm);
+        if (i >= 0) {
+          const prev = s.sosCalls[i];
+          const upd: SosCall = { ...prev, lat: c.lat ?? prev.lat, lon: c.lon ?? prev.lon, batt: c.batt ?? prev.batt, text: c.text || prev.text,
+            rssi: c.rssi, snr: c.snr, hops: c.hops, lastAt: Math.max(prev.lastAt, c.at), copies: prev.copies + 1, via: c.via, cleared: false };
+          const sosCalls = s.sosCalls.slice(); sosCalls[i] = upd;
+          set({ sosCalls });
+          return false;
+        }
+        const row: SosCall = { ...c, firstAt: c.at, lastAt: c.at, copies: 1, cleared: false };
+        set({ sosCalls: [row, ...s.sosCalls].slice(0, MAX_SOS) });
+        return true;
+      },
+      clearSos: (from, alarm) => set((s) => ({ sosCalls: s.sosCalls.map((x) => (x.from === from && x.alarm === alarm ? { ...x, cleared: true } : x)) })),
+      bindAmsg: (via, mid, tries, state) =>
+        set((s) => {
+          let idx = s.messages.findIndex((m) => m.kind === 'amsg' && m.via === via && m.mid === mid);
+          if (idx < 0) idx = s.messages.findIndex((m) => m.kind === 'amsg' && m.via === via && !m.mid && m.pending);
+          if (idx < 0) return {};
+          const messages = s.messages.slice();
+          messages[idx] = { ...messages[idx], mid, tries: tries ?? messages[idx].tries, pending: state === 'sent', failed: state === 'undelivered' };
+          return { messages };
+        }),
       activeRunId: null,
       txState: null,
       startRun: (r) => set((s) => ({ runs: { ...s.runs, [r.id]: r }, activeRunId: r.id })),
@@ -147,7 +190,7 @@ export const useStore = create<State>()(
           const runs = { ...s.runs };
           delete runs[id];
           return {
-            runs, rxLog: s.rxLog.filter((x) => x.run !== id), markers: s.markers.filter((m) => m.run !== id),
+            runs, rxLog: s.rxLog.filter((x) => x.run !== id), txLog: s.txLog.filter((x) => x.run !== id), markers: s.markers.filter((m) => m.run !== id),
             activeRunId: s.activeRunId === id ? null : s.activeRunId, txState: s.txState?.runId === id ? null : s.txState,
           };
         }),
@@ -361,7 +404,9 @@ export const useStore = create<State>()(
         collapsed: s.collapsed,
         runs: s.runs,
         rxLog: s.rxLog,
+        txLog: s.txLog,
         markers: s.markers,
+        sosCalls: s.sosCalls,
         activeRunId: s.activeRunId,
       }),
       // settings gained keys after the first installs: fill what the stored object lacks

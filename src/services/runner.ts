@@ -40,8 +40,18 @@ async function sendOne(run: Run): Promise<void> {
     run: run.id, seq, ts: Math.floor(Date.now() / 1000),
     lat: fix?.lat ?? null, lon: fix?.lon ?? null, pwr: run.plan.pwrDbm,
   });
-  await link.sendChat(line);
-  S().log({ via: run.via, cls: 'me', text: line, hidden: true });
+  // PROTOCOL ≥ 1.26 firmware takes the typed TX verb and emits one L1 frame; older firmware
+  // gets the line as a chat body ([SOF]·[P50] !TX…·[EOF], three frames).
+  const proto = parseFloat(String(S().links[run.via]?.vehicle?.hello?.proto ?? '0'));
+  const l1 = link.kind === 'vehicle' && proto >= 1.26;
+  if (l1) {
+    const pos = fix ? ` ${fix.lat.toFixed(5)} ${fix.lon.toFixed(5)}` : '';
+    await link.command(`TX ${run.id} ${seq}${pos}${run.plan.pwrDbm !== null ? ` ${run.plan.pwrDbm}` : ''}`);
+  } else {
+    await link.sendChat(line);
+  }
+  S().addTx({ run: run.id, seq, at: Date.now(), lat: fix?.lat ?? null, lon: fix?.lon ?? null, pwr: run.plan.pwrDbm, via: run.via, mode: l1 ? 'l1' : 'chat' });
+  S().log({ via: run.via, cls: 'me', text: `${l1 ? '(TX verb) ' : ''}${line}`, hidden: true });
   S().setTxState((p) => (p && p.runId === run.id ? { ...p, seq, sent: p.sent + 1, lineBytes: utf8Len(line) } : p));
 }
 

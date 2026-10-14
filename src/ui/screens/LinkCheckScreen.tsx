@@ -1,0 +1,127 @@
+// 링크 점검 — PROTOCOL §10 v1.26 / BLE v1.5 `PING <dst> [n] [cadence]`: before a walk, two
+// nodes at their intended spots exchange addressed PINGs and both phones read the per-seq
+// table. A hop without ≥ 10 dB of margin both ways is not a hop.
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useStore } from '../../store/useStore';
+import { Banner, Btn, Card, Empty, KV } from '../components/Base';
+import { useTheme, hhmm } from '../theme';
+import { connections } from '../../ble/connection';
+import { VehicleLink } from '../../ble/vehicleLink';
+
+const MARGIN_RSSI = -100; // ≈ 10 dB over SF9's limit at BW125 (PROTOCOL §10 v1.26)
+const MARGIN_SNR = 0;
+
+const median = (xs: number[]) => { if (!xs.length) return null; const s = xs.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+export default function LinkCheckScreen() {
+  const t = useTheme();
+  const links = useStore((s) => s.links);
+  const devices = useStore((s) => s.devices);
+  const nodes = useStore((s) => s.nodes);
+  const connected = useMemo(() => Object.values(links).filter((l) => l.state === 'connected' && l.kind === 'vehicle'), [links]);
+  const [via, setVia] = useState<string | null>(null);
+  const [dst, setDst] = useState('');
+  const [n, setN] = useState('10');
+  const [cad, setCad] = useState('10');
+  const [err, setErr] = useState('');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const target = connected.find((l) => l.deviceId === via) ?? connected[0] ?? null;
+  const self = target?.vehicle?.hello?.id ?? null;
+  const proto = parseFloat(String(target?.vehicle?.hello?.proto ?? '0'));
+  const rng = target?.vehicle?.rng ?? null;
+  const cmdErr = target?.vehicle?.lastCmdErr;
+  const candidates = Object.values(nodes).filter((x) => x.id !== self).sort((a, b) => (a.online === b.online ? b.lastSeen - a.lastSeen : a.online ? -1 : 1)).slice(0, 12);
+
+  const start = async () => {
+    if (!target) return;
+    const d = dst.trim().toUpperCase();
+    if (!/^[A-Z][0-9A-F]{2}$/.test(d)) { setErr('상대 노드 id (예: P51)'); return; }
+    setErr('');
+    const link = connections.link(target.deviceId);
+    if (!(link instanceof VehicleLink)) { setErr('마스크 노드/페이저 링크에서만'); return; }
+    try { await link.startLinkCheck(d, Math.max(1, Math.min(100, Number(n) || 10)), Math.max(5, Number(cad) || 10)); }
+    catch (e: any) { setErr(e?.message ?? String(e)); }
+  };
+  const stop = async () => { const link = connections.link(target?.deviceId ?? ''); if (link instanceof VehicleLink) await link.stopLinkCheck(); };
+
+  const rows = rng?.rows ?? [];
+  const ok = rows.filter((r) => r.ok);
+  const here = { rssi: median(ok.map((r) => r.rssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.snr).filter((x): x is number => x !== null)) };
+  const there = { rssi: median(ok.map((r) => r.prssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.psnr).filter((x): x is number => x !== null)) };
+  const verdict = (m: { rssi: number | null; snr: number | null }) => (m.rssi === null ? null : m.rssi >= MARGIN_RSSI && (m.snr === null || m.snr >= MARGIN_SNR));
+  const vHere = verdict(here); const vThere = verdict(there);
+  const direct = ok.filter((r) => r.hops === 0).length;
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
+      <Card title="링크 점검 (PING ↔ PONG)">
+        <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18 }}>
+          두 노드를 설치할 자리에 두고 주소지정 PING을 보냅니다. PONG이 양방향 RSSI/SNR을 실어 오므로 한 번에 두 방향 마진이 나옵니다. 기준: 양쪽 모두 −100 dBm 이상·SNR 0 dB 이상이면 홉으로 인정. 걷기 전에 하고, 안 되면 릴레이 자리를 옮기세요.
+        </Text>
+        {connected.length === 0 ? <Empty text="연결된 마스크 노드/페이저가 없습니다" /> : (
+          <>
+            <Text style={[st.sub, { color: t.sub }]}>내 노드</Text>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              {connected.map((l) => (
+                <Pressable key={l.deviceId} onPress={() => setVia(l.deviceId)} style={[st.chip, { borderColor: target?.deviceId === l.deviceId ? t.accent : t.line, backgroundColor: t.card }]}>
+                  <Text style={{ fontSize: 12, color: target?.deviceId === l.deviceId ? t.accent : t.sub }}>{devices[l.deviceId]?.name ?? l.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={[st.sub, { color: t.sub }]}>상대 노드</Text>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput value={dst} onChangeText={(v) => setDst(v.toUpperCase())} maxLength={3} autoCapitalize="characters" placeholder="P51" placeholderTextColor={t.sub}
+                style={[st.input, { width: 90, color: t.ink, backgroundColor: t.bg, borderColor: t.line, fontFamily: t.mono, textAlign: 'center' }]} />
+              <View style={{ flex: 1, flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                {candidates.map((x) => (
+                  <Pressable key={x.id} onPress={() => setDst(x.id)} style={[st.chip, { borderColor: dst === x.id ? t.accent : t.line, backgroundColor: t.card }]}>
+                    <Text style={{ fontSize: 12, color: dst === x.id ? t.accent : x.online ? t.ink : t.sub }}>{x.id}{x.rssi !== null ? ` ${x.rssi}` : ''}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10, alignItems: 'flex-end' }}>
+              <View><Text style={{ color: t.sub, fontSize: 11 }}>횟수</Text><TextInput value={n} onChangeText={setN} keyboardType="number-pad" style={[st.input, { width: 70, color: t.ink, backgroundColor: t.bg, borderColor: t.line, textAlign: 'center' }]} /></View>
+              <View><Text style={{ color: t.sub, fontSize: 11 }}>간격 s</Text><TextInput value={cad} onChangeText={setCad} keyboardType="number-pad" style={[st.input, { width: 70, color: t.ink, backgroundColor: t.bg, borderColor: t.line, textAlign: 'center' }]} /></View>
+              <View style={{ flex: 1 }} />
+              {rng?.running ? <Btn label="중지" danger onPress={() => void stop()} /> : <Btn label="시작" onPress={() => void start()} disabled={!target} />}
+            </View>
+            {proto < 1.26 ? <Text style={{ color: t.warn, fontSize: 12, marginTop: 8 }}>이 노드 펌웨어는 PROTOCOL {target?.vehicle?.hello?.proto ?? '?'} — PING verb(BLE v1.5)가 없어 err로 답할 수 있습니다.</Text> : null}
+            {err ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 8 }}>{err}</Text> : null}
+            {cmdErr && rng && cmdErr.at > rng.startedAt ? <Banner kind="alert" text={`노드 응답: ${cmdErr.s}`} /> : null}
+          </>
+        )}
+      </Card>
+      {rng ? (
+        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${rng.running ? '진행 중' : '완료'} · ${hhmm(rng.startedAt)}`}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+            <Text style={{ fontSize: 34, fontWeight: '700', color: rows.length === 0 ? t.sub : ok.length === rows.length ? t.good : ok.length >= rows.length * 0.8 ? t.warn : t.bad, fontVariant: ['tabular-nums'] }}>
+              {ok.length} / {rows.length}
+            </Text>
+            <Text style={{ color: t.sub, fontSize: 13 }}>응답 · 계획 {rng.total}{direct !== ok.length ? ` · 직접 ${direct}` : ''}{rng.running && rows.length < rng.total ? ` · ${Math.max(0, Math.round((rng.startedAt + rows.length * Number(cad) * 1000 + Number(cad) * 1000 - now) / 1000))} s` : ''}</Text>
+          </View>
+          <KV rows={[
+            ['여기서 들은 PONG', here.rssi !== null ? `${here.rssi} dBm · ${here.snr ?? '—'} dB` : '—', vHere === null ? undefined : vHere ? t.good : t.bad],
+            ['저쪽이 들은 PING', there.rssi !== null ? `${there.rssi} dBm · ${there.snr ?? '—'} dB` : rows.length ? '— (상대 펌웨어가 PONG에 RSSI를 안 실음)' : '—', vThere === null ? undefined : vThere ? t.good : t.bad],
+            ['판정', vHere === null ? '—' : vHere && vThere !== false ? '홉으로 인정 (양방향 마진 있음)' : '마진 부족 — 릴레이 자리를 옮기세요', vHere === null ? undefined : vHere && vThere !== false ? t.good : t.bad],
+          ]} />
+          <View style={{ marginTop: 8 }}>
+            {rows.slice().reverse().map((r) => (
+              <Text key={r.seq} style={{ color: r.ok ? t.ink : t.bad, fontSize: 12, fontFamily: t.mono, paddingVertical: 1 }}>
+                #{String(r.seq).padStart(2, ' ')} {r.ok ? `${r.rssi ?? '—'}/${r.snr ?? '—'} ← ${r.prssi ?? '—'}/${r.psnr ?? '—'} ${r.hops < 0 ? '?' : r.hops}h ${r.rttMs ?? '—'}ms${r.late ? ' late' : ''}` : '응답 없음'}
+              </Text>
+            ))}
+          </View>
+        </Card>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const st = StyleSheet.create({
+  sub: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 12, marginBottom: 8 },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15 },
+  chip: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 },
+});

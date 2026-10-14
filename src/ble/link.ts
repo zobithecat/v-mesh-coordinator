@@ -8,7 +8,7 @@ export interface LinkEvents {
     name?: string; lastType?: string; infoType?: string; info?: string; rssi?: number | null; snr?: number | null;
     peerRssi?: number | null; hops?: number; framesAbs?: number; framesDelta?: number; ageS?: number;
   }) => void;
-  message: (text: string, info: RxInfo & { partial: boolean; ageS?: number }) => void;
+  message: (text: string, info: RxInfo & { partial: boolean; ageS?: number; mid?: string; dst?: string }) => void;
   l1: (type: string, args: string, info: RxInfo & { ageS?: number }) => void;
   txDone: () => void;
   statusChanged: () => void;
