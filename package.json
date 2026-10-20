@@ -40,7 +40,8 @@
     "web": "expo start --web",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
-    "prebuild": "expo prebuild"
+    "prebuild": "expo prebuild",
+    "postinstall": "sh scripts/patch-expo-modules-jsi.sh"
   },
   "private": true
 }
