@@ -45,16 +45,34 @@ export default function LinkCheckScreen() {
     catch (e: any) { setErr(e?.message ?? String(e)); }
   };
   const stop = async () => { const link = connections.link(target?.deviceId ?? ''); if (link instanceof VehicleLink) await link.stopLinkCheck(); };
+  // Link monitor: PING every `cad` s until 중지 (the app chains 30-seq node tests; a BLE drop resumes on hello).
+  const startMon = async () => {
+    if (!target) return;
+    const d = dst.trim().toUpperCase();
+    if (!/^[A-Z][0-9A-F]{2}$/.test(d)) { setErr('감시할 노드 id (예: P51)'); return; }
+    setErr('');
+    const link = connections.link(target.deviceId);
+    if (!(link instanceof VehicleLink)) { setErr('마스크 노드/페이저 링크에서만'); return; }
+    try { await link.startMonitor(d, Math.max(5, Number(cad) || 10)); }
+    catch (e: any) { setErr(e?.message ?? String(e)); }
+  };
+  const mon = rng?.monitor ?? null;
 
   const rows = rng?.rows ?? [];
-  const ok = rows.filter((r) => r.ok);
+  const okAll = rows.filter((r) => r.ok);
   // No row for longer than the node could possibly take (first row ≤ cadence + 12 s deadline,
   // every later row ≤ one cadence) means the node is not emitting t:"rng" — say so instead of
   // showing "진행 중" forever. The node's own test may still be running; 중지 sends PING stop.
-  const cadMs = Math.max(5, Number(cad) || 10) * 1000;
+  const cadMs = (mon && rng?.running ? mon.cadenceS : Math.max(5, Number(cad) || 10)) * 1000;
   const lastRowAt = rows.length ? Math.max(...rows.map((r) => r.at)) : rng?.startedAt ?? 0;
   const stalled = !!rng?.running && now - lastRowAt > cadMs + 30_000;
   const running = !!rng?.running && !stalled;
+  const monitoring = running && !!mon;
+  const elapsedS = rng ? Math.max(0, Math.round((now - rng.startedAt) / 1000)) : 0;
+  const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const recent = rows.slice(-20); // the verdict follows the last 20 rows when monitoring (an hour-old median says nothing about now)
+  const vrows = mon ? recent : rows;
+  const ok = vrows.filter((r) => r.ok);
   const here = { rssi: median(ok.map((r) => r.rssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.snr).filter((x): x is number => x !== null)) };
   const there = { rssi: median(ok.map((r) => r.prssi).filter((x): x is number => x !== null)), snr: median(ok.map((r) => r.psnr).filter((x): x is number => x !== null)) };
   const verdict = (m: { rssi: number | null; snr: number | null }) => (m.rssi === null ? null : m.rssi >= MARGIN_RSSI && (m.snr === null || m.snr >= MARGIN_SNR));
@@ -102,6 +120,12 @@ export default function LinkCheckScreen() {
               <View style={{ flex: 1 }} />
               {rng?.running ? <Btn label="중지" danger onPress={() => void stop()} /> : <Btn label="시작" onPress={() => void start()} disabled={!target} />}
             </View>
+            {!rng?.running ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+                <Text style={{ color: t.sub, fontSize: 12, flex: 1 }}>감시: 끌 때까지 {Math.max(5, Number(cad) || 10)} s마다 PING·PONG을 계속합니다 (횟수 무시). 연속 3회 무응답이면 알림, 다시 응답해도 알림. BLE가 끊겼다 붙으면 이어서 합니다.</Text>
+                <Btn label="감시 시작" ghost onPress={() => void startMon()} disabled={!target} />
+              </View>
+            ) : null}
             <View>
               {stalled ? <Banner kind="alert" text={`노드에서 행(t:"rng")이 ${Math.round((now - lastRowAt) / 1000)} s째 오지 않습니다. PING 쓰기는 콘솔에 'PING ${rng?.dst} …'로 남아 있어야 하고, 실패했으면 '쓰기 실패'가 보입니다. 둘 다 있는데 행이 없으면 펌웨어가 BLE로 rng를 내보내지 않는 것입니다 — 콘솔 탭(원문 보기)으로 확인하세요.`} /> : null}
             </View>
@@ -114,12 +138,13 @@ export default function LinkCheckScreen() {
       </Card>
       {unslotted.length ? <Banner kind="alert" text={`릴레이 켜짐 + 그리드 슬롯 없음: ${unslotted.join(', ')} — 이런 노드는 들은 프레임을 즉시 전부 재전송해 서로 충돌합니다. 상태 탭 → 포워드 그리드에서 슬롯을 주거나(예: GRID 0 2 / GRID 1 2) 릴레이를 하나만 남기세요. 연결되지 않은 릴레이는 여기서 안 보입니다.`} /> : null}
       {rng ? (
-        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${running ? '진행 중' : stalled ? '응답 없음 (노드에서 행이 오지 않음)' : '완료'} · ${hhmm(rng.startedAt)}`}>
+        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${monitoring ? `감시 중 ${mmss(elapsedS)}` : running ? '진행 중' : stalled ? '응답 없음 (노드에서 행이 오지 않음)' : mon ? `감시 종료 (${mmss(elapsedS)})` : '완료'} · ${hhmm(rng.startedAt)}`}>
+          {mon?.lostAt !== null && mon?.lostAt !== undefined ? <Banner kind="alert" text={`${rng.dst} 응답 없음 ${mmss(Math.max(0, Math.round((now - mon.lostAt) / 1000)))} · 연속 ${mon.miss}회${mon.lastOkAt ? ` · 마지막 응답 ${hhmm(mon.lastOkAt)}` : ''}`} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
-            <Text style={{ fontSize: 34, fontWeight: '700', color: rows.length === 0 ? t.sub : ok.length === rows.length ? t.good : ok.length >= rows.length * 0.8 ? t.warn : t.bad, fontVariant: ['tabular-nums'] }}>
-              {ok.length} / {rows.length}
+            <Text style={{ fontSize: 34, fontWeight: '700', color: rows.length === 0 ? t.sub : okAll.length === rows.length ? t.good : okAll.length >= rows.length * 0.8 ? t.warn : t.bad, fontVariant: ['tabular-nums'] }}>
+              {okAll.length} / {rows.length}
             </Text>
-            <Text style={{ color: t.sub, fontSize: 13 }}>응답 · 계획 {rng.total}{direct !== ok.length ? ` · 직접 ${direct}` : ''}{running && rows.length < rng.total ? ` · 다음 행까지 ≤ ${Math.max(0, Math.round((lastRowAt + cadMs + 12_000 - now) / 1000))} s` : ''}</Text>
+            <Text style={{ color: t.sub, fontSize: 13 }}>응답 · {mon ? `${mon.cadenceS} s마다 · 최근 20회 ${ok.length}/${vrows.length}${mon.miss ? ` · 연속 미스 ${mon.miss}` : ''}` : `계획 ${rng.total}`}{direct !== ok.length ? ` · 직접 ${direct}` : ''}{running && (mon || rows.length < rng.total) ? ` · 다음 행까지 ≤ ${Math.max(0, Math.round((lastRowAt + cadMs + 12_000 - now) / 1000))} s` : ''}</Text>
           </View>
           <KV rows={[
             ['여기서 들은 PONG', here.rssi !== null ? `${here.rssi} dBm · ${here.snr ?? '—'} dB` : '—', vHere === null ? undefined : vHere ? t.good : t.bad],
@@ -127,11 +152,12 @@ export default function LinkCheckScreen() {
             ['판정', vHere === null ? '—' : saturated ? '근접 포화 (−30 dBm 이상) — 벤치 값, 판정 무의미. 설치 위치에서 다시' : vHere && vThere !== false ? '홉으로 인정 (양방향 마진 있음)' : '마진 부족 — 릴레이 자리를 옮기세요', vHere === null ? undefined : saturated ? t.warn : vHere && vThere !== false ? t.good : t.bad],
           ]} />
           <View style={{ marginTop: 8 }}>
-            {rows.slice().reverse().map((r) => (
-              <Text key={r.seq} style={{ color: r.ok ? t.ink : t.bad, fontSize: 12, fontFamily: t.mono, paddingVertical: 1 }}>
-                #{String(r.seq).padStart(2, ' ')} {r.ok ? `${r.rssi ?? '—'}/${r.snr ?? '—'} ← ${r.prssi ?? '—'}/${r.psnr ?? '—'} ${r.hops < 0 ? '?' : r.hops}h ${r.rttMs ?? '—'}ms${r.late ? ' late' : ''}` : '응답 없음'}
+            {(mon ? rows.slice(-40) : rows).slice().reverse().map((r) => (
+              <Text key={`${r.batch ?? 0}:${r.seq}`} style={{ color: r.ok ? t.ink : t.bad, fontSize: 12, fontFamily: t.mono, paddingVertical: 1 }}>
+                {mon ? `${hhmm(r.at)} ` : `#${String(r.seq).padStart(2, ' ')} `}{r.ok ? `${r.rssi ?? '—'}/${r.snr ?? '—'} ← ${r.prssi ?? '—'}/${r.psnr ?? '—'} ${r.hops < 0 ? '?' : r.hops}h ${r.rttMs ?? '—'}ms${r.late ? ' late' : ''}` : '응답 없음'}
               </Text>
             ))}
+            {mon && rows.length > 40 ? <Text style={{ color: t.sub, fontSize: 11, marginTop: 4 }}>최근 40회만 표시 · 전체 {rows.length}회 (최대 360회 보관)</Text> : null}
           </View>
         </Card>
       ) : null}

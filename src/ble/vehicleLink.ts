@@ -11,6 +11,12 @@ import { utf8Truncate } from '../protocol/mesh';
 
 const MAX_MSG_BYTES = 480;
 const WRITE_CHUNK = 100;
+/** Link monitor: one node-side `PING` test holds this many seqs; the app chains tests until stopped. */
+const MON_BATCH = 30;
+const MON_ROWS_CAP = 360; // 1 h at 10 s
+const MON_LOST_AFTER = 3; // consecutive misses → "link lost"
+/** Monitors the user turned on, by deviceId — survives a BLE drop so the next hello restarts it. */
+const monitorWanted = new Map<string, { dst: string; cadenceS: number }>();
 
 interface PendingNodes { n: number; list: any[] }
 
@@ -58,6 +64,7 @@ export class VehicleLink implements MeshLink {
 
   close(): void {
     this.closed = true;
+    this.clearMonRetry();
     this.subs.forEach((s) => s.remove());
     this.subs = [];
   }
@@ -80,15 +87,56 @@ export class VehicleLink implements MeshLink {
 
   /** BLE v1.5 link check: `PING <dst> [n] [cadence_s]`; rows arrive as `t:"rng"`. */
   async startLinkCheck(dst: string, n = 10, cadenceS = 10): Promise<void> {
-    this.rng = { dst, rows: [], n: 0, okn: 0, total: n, startedAt: Date.now(), running: true };
+    monitorWanted.delete(this.deviceId); this.clearMonRetry();
+    this.rng = { dst, rows: [], n: 0, okn: 0, total: n, startedAt: Date.now(), running: true, monitor: null };
     this.setVehicle({});
+    await this.sendPing(dst, n, cadenceS);
+  }
+  /**
+   * Link monitor: PING `dst` every `cadenceS` until stopped. The node runs one `PING <dst> 30 <cad>`
+   * test at a time (BLE v1.5 allows no open-ended n), and the app issues the next batch when the
+   * last row of the current one arrives — that row wakes the app on iOS too, so the chain holds in
+   * the background as long as BLE is up. A BLE drop ends the node's test; the next hello restarts it.
+   */
+  async startMonitor(dst: string, cadenceS = 10): Promise<void> {
+    monitorWanted.set(this.deviceId, { dst, cadenceS }); this.clearMonRetry();
+    this.rng = { dst, rows: [], n: 0, okn: 0, total: MON_BATCH, startedAt: Date.now(), running: true, monitor: { cadenceS, batch: 0, miss: 0, lostAt: null, lastOkAt: null } };
+    this.setVehicle({});
+    this.ev.log('sys', `링크 감시 시작: ${dst}, ${cadenceS} s마다, 끌 때까지`, false);
+    await this.sendPing(dst, MON_BATCH, cadenceS);
+  }
+  async stopLinkCheck(): Promise<void> {
+    const wasMon = monitorWanted.delete(this.deviceId); this.clearMonRetry();
+    if (this.rng) { this.rng = { ...this.rng, running: false }; this.setVehicle({}); }
+    if (wasMon) this.ev.log('sys', `링크 감시 종료: ${this.rng?.dst ?? '?'} · ${this.rng?.okn ?? 0}/${this.rng?.n ?? 0} 응답`, false);
+    await this.send('PING stop');
+  }
+  private async sendPing(dst: string, n: number, cadenceS: number): Promise<void> {
     const cmd = `PING ${dst} ${n} ${cadenceS}`;
     this.ev.log('me', cmd, false); // visible: proves the write left (a failure logs '쓰기 실패')
     await this.send(cmd);
   }
-  async stopLinkCheck(): Promise<void> {
-    if (this.rng) { this.rng = { ...this.rng, running: false }; this.setVehicle({}); }
-    await this.send('PING stop');
+  private monRetry: ReturnType<typeof setTimeout> | null = null;
+  private clearMonRetry() { if (this.monRetry) { clearTimeout(this.monRetry); this.monRetry = null; } }
+  /** The node refused a monitor PING (busy, unknown verb…): try the batch again after one cadence. */
+  private monRetryLater() {
+    const w = monitorWanted.get(this.deviceId);
+    if (!w || this.monRetry || this.closed) return;
+    this.monRetry = setTimeout(() => { this.monRetry = null; if (monitorWanted.has(this.deviceId) && !this.closed) void this.sendPing(w.dst, MON_BATCH, w.cadenceS); }, w.cadenceS * 1000);
+  }
+  /** After a reconnect (new hello) a wanted monitor is restarted as a fresh batch; rows carry on. */
+  private monResume() {
+    const w = monitorWanted.get(this.deviceId);
+    if (!w || (this.rng?.running && this.rng.monitor)) return; // hello replay mid-batch: nothing to resume
+    // A reconnect makes a new VehicleLink; the rows so far live on in the store's link entry.
+    const stored = this.rng ?? useStore.getState().links[this.deviceId]?.vehicle?.rng ?? null;
+    const prev = stored?.monitor ? stored : null;
+    this.rng = prev
+      ? { ...prev, dst: w.dst, running: true, monitor: { ...prev.monitor!, cadenceS: w.cadenceS, batch: prev.monitor!.batch + 1 } }
+      : { dst: w.dst, rows: [], n: 0, okn: 0, total: MON_BATCH, startedAt: Date.now(), running: true, monitor: { cadenceS: w.cadenceS, batch: 0, miss: 0, lostAt: null, lastOkAt: null } };
+    this.setVehicle({});
+    this.ev.log('sys', `링크 감시 재개: ${w.dst}`, false);
+    void this.sendPing(w.dst, MON_BATCH, w.cadenceS);
   }
 
   /** Long commands go out as several ≤100 B writes; the pager accumulates until '\n'. Serialized. */
@@ -128,6 +176,7 @@ export class VehicleLink implements MeshLink {
           if (d && d.name !== `PAGER-${m.id}`) st0.addDevice({ ...d, name: `PAGER-${m.id}`, selfNodeId: m.id });
         }
         this.setVehicle({ hello: this.hello });
+        this.monResume();
         // BLE v1.3: the phone is the node's clock. Once per hello (connect / id change).
         if (m.time) void this.send(`TIME ${Math.floor(Date.now() / 1000)}`).then(() => this.ev.log('sys', '시계 전송 (TIME)', true));
         // the pager itself is a mesh node too
@@ -176,11 +225,40 @@ export class VehicleLink implements MeshLink {
           hops: typeof m.hops === 'number' ? m.hops : -1, ttl: m.ttl ?? null, rttMs: m.rtt_ms ?? null, at: Date.now(),
         };
         const cur = this.rng ?? { dst: row.dst, rows: [], n: 0, okn: 0, total: 10, startedAt: Date.now(), running: true };
-        const rows = [...cur.rows.filter((r) => r.seq !== row.seq), row].sort((a, b) => a.seq - b.seq);
-        const n = m.n ?? rows.length; const okn = m.okn ?? rows.filter((r) => r.ok).length;
-        this.rng = { ...cur, rows, n, okn, running: rows.length < cur.total };
-        this.ev.log('sys', `PING ${row.dst} #${row.seq}: ${row.ok ? `OK${row.late ? ' (늦음)' : ''} · ${row.rssi ?? '—'} dBm/${row.snr ?? '—'} dB 여기 · ${row.prssi ?? '—'} dBm/${row.psnr ?? '—'} dB 저쪽 · ${row.hops < 0 ? '?' : row.hops}홉 · ${row.rttMs ?? '—'} ms` : '응답 없음'}`, false);
+        const line = `PING ${row.dst} #${row.seq}: ${row.ok ? `OK${row.late ? ' (늦음)' : ''} · ${row.rssi ?? '—'} dBm/${row.snr ?? '—'} dB 여기 · ${row.prssi ?? '—'} dBm/${row.psnr ?? '—'} dB 저쪽 · ${row.hops < 0 ? '?' : row.hops}홉 · ${row.rttMs ?? '—'} ms` : '응답 없음'}`;
+        const mon = cur.monitor && monitorWanted.has(this.deviceId) ? cur.monitor : null;
+        if (!mon) {
+          const rows = [...cur.rows.filter((r) => r.seq !== row.seq), row].sort((a, b) => a.seq - b.seq);
+          const n = m.n ?? rows.length; const okn = m.okn ?? rows.filter((r) => r.ok).length;
+          this.rng = { ...cur, rows, n, okn, running: rows.length < cur.total };
+          this.ev.log('sys', line, false);
+          this.setVehicle({});
+          break;
+        }
+        // Monitor: seq restarts every batch, so rows key on (batch, seq); counters are cumulative.
+        const brow = { ...row, batch: mon.batch };
+        const rows = [...cur.rows.filter((r) => !(r.batch === mon.batch && r.seq === row.seq)), brow].slice(-MON_ROWS_CAP);
+        const okn = rows.filter((r) => r.ok).length;
+        const miss = row.ok ? 0 : mon.miss + 1;
+        let lostAt = mon.lostAt;
+        const self = this.hello?.id ?? '?';
+        if (row.ok && lostAt !== null) {
+          lostAt = null;
+          this.ev.log('sys', `링크 감시: ${row.dst} 다시 응답 (${row.rssi ?? '—'} dBm)`, false);
+          notify.linkMonitor(self, row.dst, true, `${row.rssi ?? '—'} dBm/${row.snr ?? '—'} dB 여기 · ${row.prssi ?? '—'} dBm 저쪽`);
+        } else if (!row.ok && lostAt === null && miss >= MON_LOST_AFTER) {
+          lostAt = Date.now();
+          this.ev.log('err', `링크 감시: ${row.dst} 연속 ${miss}회 응답 없음 (${mon.cadenceS * miss} s)`, false);
+          notify.linkMonitor(self, row.dst, false, `연속 ${miss}회 PONG 없음 · 마지막 응답 ${mon.lastOkAt ? new Date(mon.lastOkAt).toLocaleTimeString('ko-KR') : '없음'}`);
+        }
+        this.rng = { ...cur, rows, n: rows.length, okn, running: true, monitor: { ...mon, miss, lostAt, lastOkAt: row.ok ? row.at : mon.lastOkAt } };
+        this.ev.log('sys', line, true); // one line per 10 s — beacon-class, hidden unless "show beacons"
         this.setVehicle({});
+        // Last row of this batch → the next batch. (n/okn in the row are per node-side test, unused.)
+        if (rows.filter((r) => r.batch === mon.batch).length >= MON_BATCH) {
+          this.rng = { ...this.rng, monitor: { ...this.rng.monitor!, batch: mon.batch + 1 } };
+          void this.sendPing(row.dst, MON_BATCH, mon.cadenceS);
+        }
         break;
       }
       case 'probe': {
@@ -256,6 +334,7 @@ export class VehicleLink implements MeshLink {
       case 'err':
         this.ev.log('err', `페이저: ${m.s}`);
         useStore.getState().noteCmdErr(this.deviceId, String(m.s ?? '?'));
+        if (monitorWanted.has(this.deviceId) && /ping|busy|rng|cadence/i.test(String(m.s ?? ''))) this.monRetryLater();
         break;
       case 'cfg':
         this.lastCfg = { ...m, at: Date.now() };

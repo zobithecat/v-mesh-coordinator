@@ -128,6 +128,10 @@ export const notify = {
     if (!useStore.getState().settings.notifyChat) return;
     void post(`chat-${Date.now()}`, CH.chat, from, text);
   },
+  /** Link monitor (PING every N s until stopped): the peer stopped answering, or answers again. */
+  linkMonitor(self: string, dst: string, ok: boolean, detail: string) {
+    void post(`linkmon-${self}-${dst}`, CH.link, ok ? `링크 감시 ${self} ↔ ${dst}: 다시 응답` : `링크 감시 ${self} ↔ ${dst}: 응답 없음`, detail, { important: !ok });
+  },
   link(name: string, connected: boolean) {
     if (!useStore.getState().settings.notifyLink) return;
     void post(`link-${name}`, CH.link, connected ? `${name} 연결됨` : `${name} 연결 끊김`,

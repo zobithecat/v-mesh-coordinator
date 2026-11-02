@@ -109,8 +109,11 @@ export interface RngRow {
   rssi: number | null; snr: number | null; // the PONG at us
   prssi: number | null; psnr: number | null; // the PING at them (PONG's optional pair)
   hops: number; ttl: number | null; rttMs: number | null; at: number;
+  batch?: number; // link monitor: which PING batch this row came from (seq restarts per batch)
 }
-export interface RngTest { dst: string; rows: RngRow[]; n: number; okn: number; total: number; startedAt: number; running: boolean }
+/** Link monitor (끌 때까지 N초마다 PING): the app chains `PING <dst> <batch> <cadence>` tests until stopped. */
+export interface RngMonitor { cadenceS: number; batch: number; miss: number; lostAt: number | null; lastOkAt: number | null }
+export interface RngTest { dst: string; rows: RngRow[]; n: number; okn: number; total: number; startedAt: number; running: boolean; monitor?: RngMonitor | null }
 export interface ProfileEvent { profile: 'normal' | 'sos'; inS: number; holdMin: number | null; by: string; at: number }
 
 /** A `!SOS` distress call as seen from this phone, one per (from, alarm). */
