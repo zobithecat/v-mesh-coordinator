@@ -132,13 +132,16 @@ export default function LinkCheckScreen() {
             {!target?.vehicle?.hello ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 8 }}>이 링크는 아직 hello를 못 받았습니다 — 콘솔에 'JSON 파싱 실패'가 있으면 노드의 hello 줄이 잘린 것(펌웨어 줄 버퍼), 없으면 재연결하세요.</Text>
             : proto < 1.26 ? <Text style={{ color: t.warn, fontSize: 12, marginTop: 8 }}>이 노드 펌웨어는 PROTOCOL {target?.vehicle?.hello?.proto ?? '?'} — PING verb(BLE v1.5)가 없어 err로 답할 수 있습니다.</Text> : null}
             {err ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 8 }}>{err}</Text> : null}
-            {cmdErr && rng && cmdErr.at > rng.startedAt ? <Banner kind="alert" text={`노드 응답: ${cmdErr.s}`} /> : null}
+            {rng?.refused ? <Banner kind="alert" text={/unknown command/i.test(rng.refused)
+              ? `${self ?? '이 노드'} 펌웨어에 PING 명령이 없습니다 (BLE v1.5 미구현${target?.vehicle?.hello?.kind === 'fan' ? ' — 팬 컨트롤러는 PING을 모릅니다' : ''}). 링크 점검·감시는 PING을 아는 노드(마스크 노드 P5x/E01, BLE_6_lora_combo-seeeed)에 연결해서 하세요. 이 노드를 상대(응답자)로 고르는 건 됩니다.`
+              : `노드가 PING을 거부했습니다: ${rng.refused}`} />
+            : cmdErr && rng && cmdErr.at > rng.startedAt ? <Banner kind="alert" text={`노드 응답: ${cmdErr.s}`} /> : null}
           </>
         )}
       </Card>
       {unslotted.length ? <Banner kind="alert" text={`릴레이 켜짐 + 그리드 슬롯 없음: ${unslotted.join(', ')} — 이런 노드는 들은 프레임을 즉시 전부 재전송해 서로 충돌합니다. 상태 탭 → 포워드 그리드에서 슬롯을 주거나(예: GRID 0 2 / GRID 1 2) 릴레이를 하나만 남기세요. 연결되지 않은 릴레이는 여기서 안 보입니다.`} /> : null}
       {rng ? (
-        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${monitoring ? `감시 중 ${mmss(elapsedS)}` : running ? '진행 중' : stalled ? '응답 없음 (노드에서 행이 오지 않음)' : mon ? `감시 종료 (${mmss(elapsedS)})` : '완료'} · ${hhmm(rng.startedAt)}`}>
+        <Card title={`${self ?? '?'} ↔ ${rng.dst} · ${rng.refused ? '시작 안 됨 (노드가 거부)' : monitoring ? `감시 중 ${mmss(elapsedS)}` : running ? '진행 중' : stalled ? '응답 없음 (노드에서 행이 오지 않음)' : mon ? `감시 종료 (${mmss(elapsedS)})` : '완료'} · ${hhmm(rng.startedAt)}`}>
           {mon?.lostAt !== null && mon?.lostAt !== undefined ? <Banner kind="alert" text={`${rng.dst} 응답 없음 ${mmss(Math.max(0, Math.round((now - mon.lostAt) / 1000)))} · 연속 ${mon.miss}회${mon.lastOkAt ? ` · 마지막 응답 ${hhmm(mon.lastOkAt)}` : ''}`} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
             <Text style={{ fontSize: 34, fontWeight: '700', color: rows.length === 0 ? t.sub : okAll.length === rows.length ? t.good : okAll.length >= rows.length * 0.8 ? t.warn : t.bad, fontVariant: ['tabular-nums'] }}>

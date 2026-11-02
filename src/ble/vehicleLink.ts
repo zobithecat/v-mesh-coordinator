@@ -111,7 +111,9 @@ export class VehicleLink implements MeshLink {
     if (wasMon) this.ev.log('sys', `링크 감시 종료: ${this.rng?.dst ?? '?'} · ${this.rng?.okn ?? 0}/${this.rng?.n ?? 0} 응답`, false);
     await this.send('PING stop');
   }
+  private lastPingAt = 0;
   private async sendPing(dst: string, n: number, cadenceS: number): Promise<void> {
+    this.lastPingAt = Date.now();
     const cmd = `PING ${dst} ${n} ${cadenceS}`;
     this.ev.log('me', cmd, false); // visible: proves the write left (a failure logs '쓰기 실패')
     await this.send(cmd);
@@ -334,7 +336,16 @@ export class VehicleLink implements MeshLink {
       case 'err':
         this.ev.log('err', `페이저: ${m.s}`);
         useStore.getState().noteCmdErr(this.deviceId, String(m.s ?? '?'));
-        if (monitorWanted.has(this.deviceId) && /ping|busy|rng|cadence/i.test(String(m.s ?? ''))) this.monRetryLater();
+        // An err right after our PING write is the node refusing it: an old firmware (no v1.5
+        // PING verb → "unknown command"), a cadence under its grid floor, a test already running.
+        // Close the test instead of showing 진행 중 0/0 until the stall timer gives up.
+        if (this.rng?.running && Date.now() - this.lastPingAt < 5000) {
+          const s = String(m.s ?? '?');
+          const transient = /busy|running|already|in progress/i.test(s);
+          if (monitorWanted.has(this.deviceId) && transient) this.monRetryLater();
+          else { monitorWanted.delete(this.deviceId); this.clearMonRetry(); }
+          if (!transient) { this.rng = { ...this.rng, running: false, refused: s }; this.setVehicle({}); }
+        }
         break;
       case 'cfg':
         this.lastCfg = { ...m, at: Date.now() };

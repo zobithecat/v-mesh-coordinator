@@ -113,7 +113,11 @@ export interface RngRow {
 }
 /** Link monitor (끌 때까지 N초마다 PING): the app chains `PING <dst> <batch> <cadence>` tests until stopped. */
 export interface RngMonitor { cadenceS: number; batch: number; miss: number; lostAt: number | null; lastOkAt: number | null }
-export interface RngTest { dst: string; rows: RngRow[]; n: number; okn: number; total: number; startedAt: number; running: boolean; monitor?: RngMonitor | null }
+export interface RngTest {
+  dst: string; rows: RngRow[]; n: number; okn: number; total: number; startedAt: number; running: boolean; monitor?: RngMonitor | null;
+  /** The node answered the PING write with `err` (no v1.5 PING verb, bad cadence…): the test never started. */
+  refused?: string | null;
+}
 export interface ProfileEvent { profile: 'normal' | 'sos'; inS: number; holdMin: number | null; by: string; at: number }
 
 /** A `!SOS` distress call as seen from this phone, one per (from, alarm). */
