@@ -81,6 +81,12 @@ export interface VehicleStatus {
   csd?: number | null;
   mesh?: boolean;
   phone_mtu?: number;
+  // fan node (lora-fan-control)
+  duty?: number; // %
+  rpm?: number;
+  txon?: boolean; // LoRa transmit switch
+  rst?: string; // last reset reason
+  crc?: number; // PHY CRC the module confirmed: 1, 0, -1 = not confirmed
   pos?: { lat: number; lon: number; acc: number | null; age: number } | null; // what the node holds for !POS
   time?: { epoch: number; src: string; age: number } | null; // node clock (BLE v1.3)
   cscal?: number;

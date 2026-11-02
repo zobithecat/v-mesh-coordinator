@@ -7,7 +7,7 @@ import { Accordion, Banner, Btn, Card, Dot, Empty, KV, Pill } from '../component
 import { dur, fmt, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
 import { battPct } from '../../protocol/l1';
-import { isMaskLink } from '../kind';
+import { isFanNode, isMaskLink } from '../kind';
 import { SosBanner } from '../components/SosBanner';
 
 function useNow(ms = 1000) {
@@ -252,6 +252,41 @@ function CsCalibration({ l, now }: { l: LinkInfo; now: number }) {
   );
 }
 
+/** Fan node (hello.kind 'fan'): duty, RPM and the FAN verb. */
+function FanCard({ l }: { l: LinkInfo }) {
+  const t = useTheme();
+  const s = l.vehicle?.status ?? null;
+  const h = l.vehicle?.hello ?? null;
+  const [pct, setPct] = useState('');
+  const send = (v: number) => void connections.link(l.deviceId)?.command(`FAN ${v}`);
+  const custom = Number(pct);
+  return (
+    <Card title={`팬${h?.name ? ` · ${h.name}` : ''}`}>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {[['듀티 %', fmt(s?.duty, 0)], ['RPM', fmt(s?.rpm, 0)]].map(([k, val], i) => (
+          <View key={i} style={[st.metric, { backgroundColor: t.bg }]}>
+            <Text style={{ fontSize: 21, fontWeight: '700', color: t.ink, fontVariant: ['tabular-nums'] }}>{val}</Text>
+            <Text style={{ fontSize: 11, color: t.sub }}>{k}</Text>
+          </View>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+        {[0, 25, 50, 75, 100].map((v) => <Btn key={v} label={`${v}%`} small ghost={s?.duty !== v} onPress={() => send(v)} />)}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <TextInput value={pct} onChangeText={setPct} keyboardType="number-pad" maxLength={3} placeholder="0-100" placeholderTextColor={t.sub}
+          style={[st.input, { color: t.ink, backgroundColor: t.bg, borderColor: t.line }]} />
+        <Btn label="적용" ghost disabled={pct === '' || !(custom >= 0 && custom <= 100)} onPress={() => send(Math.round(custom))} />
+      </View>
+      <KV rows={[
+        ['LoRa 송신', s ? (s.txon ? '켬' : '꺼짐') : '—', s && !s.txon ? t.bad : undefined],
+        ['모듈 CRC', s?.crc === 1 ? '켬' : s?.crc === 0 ? '꺼짐' : '확인 안 됨'],
+        ['마지막 리셋', s?.rst ?? '—'],
+      ]} />
+    </Card>
+  );
+}
+
 /** Mask node (nRF54L15: hello.kind 'air' | 'anchor'): gas (if any), Channel Sounding, mesh, clock. */
 function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
@@ -287,7 +322,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           <Btn label="깨끗한 공기 기준 재설정 (CAL)" ghost small onPress={() => connections.link(l.deviceId)?.command('CAL')} />
         </View>
       </Card> : null}
-      <Card title={`Channel Sounding${h?.cs && h.cs !== 'none' ? ` · ${h.cs}` : ''}`}>
+      {isFanNode(h) ? <FanCard l={l} /> : <Card title={`Channel Sounding${h?.cs && h.cs !== 'none' ? ` · ${h.cs}` : ''}`}>
         <KV rows={[
           ['상태', s?.cs ?? '—'],
           ['CS 링크', s ? (s.cslink ? `연결됨${s.cspeer ? ` · ${s.cspeer}` : ''}` : '없음') : '—'],
@@ -301,7 +336,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
             {s?.evac ? <Btn label="대피 유도 해제" ghost small onPress={() => connections.link(l.deviceId)?.command('EVAC off')} /> : null}
           </View>
         ) : null}
-      </Card>
+      </Card>}
       {h?.cs && h.cs !== 'none' ? <CsCalibration l={l} now={now} /> : null}
       <Accordion title="설정 · 상세" subtitle={[
         s ? `노드 ${s.nodes}개 · RSSI ${s.rssi ?? '—'} dBm` : null,
@@ -359,7 +394,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['무선 설정', h ? `${h.freq} MHz · SF${h.sf} · ${h.dbm} dBm · v${h.proto} · fw ${h.fw}${h.board ? ` · ${h.board}` : ''}` : '—'],
           ['BLE MTU', s?.phone_mtu ?? '—'],
         ]} />
-        {!hasGas ? <Btn label="HB 비콘 지금 보내기" ghost small style={{ marginTop: 8, alignSelf: 'flex-start' }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
+        {!hasGas ? <Btn label={isFanNode(h) ? '!FS 지금 보내기' : 'HB 비콘 지금 보내기'} ghost small style={{ marginTop: 8, alignSelf: 'flex-start' }} onPress={() => connections.link(l.deviceId)?.command('BCN')} /> : null}
         <TxPower l={l} now={now} />
         <ForwardGrid l={l} />
         <Text style={[st.sub, { color: t.sub }]}>내 위치 공유 (!POS)</Text>
@@ -368,6 +403,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['노드가 가진 위치', s?.pos ? `${s.pos.lat.toFixed(5)}, ${s.pos.lon.toFixed(5)}${s.pos.acc != null ? ` ±${s.pos.acc} m` : ''} · ${dur(s.pos.age)} 전` : '없음'],
           ['노드 지원', h?.pos ? '예' : '아니요 (펌웨어 BLE v1.2 필요)'],
         ]} />
+        {!isFanNode(h) ? <>
         <Text style={[st.sub, { color: t.sub }]}>표시 이름 / 노드 ID</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="AIR01" placeholderTextColor={t.sub}
@@ -387,6 +423,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         <Text style={{ color: idErr ? t.bad : t.sub, fontSize: 11, marginTop: 4 }}>
           {idErr || '라우팅 id는 메시 전체에서 유일해야 합니다. P10–P17은 ME25LS02 플릿, P20–P23·P50은 콤보 보드가 씁니다. 저장 후 노드가 알려주는 대로 재부팅이 필요할 수 있습니다.'}
         </Text>
+        </> : null}
       </Accordion>
     </>
   );

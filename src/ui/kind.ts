@@ -7,7 +7,9 @@ import { KnownDevice, LinkInfo, VehicleHello, VehicleStatus } from '../store/typ
  */
 export const isVehicleId = (id?: string | null) => !!id && /^P0[1-9]$/.test(id);
 export const isMaskNode = (h?: VehicleHello | null) =>
-  !!h && (h.kind === 'air' || h.kind === 'anchor' || h.kind === 'mask' || (h.kind === undefined && !isVehicleId(h.id)));
+  !!h && (h.kind === 'air' || h.kind === 'anchor' || h.kind === 'mask' || h.kind === 'fan' || (h.kind === undefined && !isVehicleId(h.id)));
+/** lora-fan-control: same card as a mask node, with a fan card in place of Channel Sounding. */
+export const isFanNode = (h?: VehicleHello | null) => h?.kind === 'fan';
 
 /**
  * Same question for a whole link, with fallbacks for when hello has not arrived (or did not
@@ -24,6 +26,7 @@ export function isMaskLink(l: LinkInfo | undefined, d?: KnownDevice): boolean {
 }
 export function nodeKindLabel(h?: VehicleHello | null, fallback = '차량 페이저'): string {
   if (!h) return fallback;
+  if (isFanNode(h)) return `팬 노드${h.board ? ` · ${h.board}` : ''}`;
   if (isMaskNode(h)) return `마스크 노드${h.board ? ` · ${h.board}` : ''}`;
   return fallback;
 }
