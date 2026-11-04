@@ -15,6 +15,7 @@ import ConsoleScreen from './src/ui/screens/ConsoleScreen';
 import CsCalScreen from './src/ui/screens/CsCalScreen';
 import RunScreen from './src/ui/screens/RunScreen';
 import LinkCheckScreen from './src/ui/screens/LinkCheckScreen';
+import AnchorCalibScreen from './src/ui/screens/AnchorCalibScreen';
 import { useStore } from './src/store/useStore';
 import { useTheme } from './src/ui/theme';
 import { initNotifications, AppStateRef } from './src/services/notifications';
@@ -36,6 +37,7 @@ function MoreStack() {
       <Stack.Screen name="Console" component={ConsoleScreen} options={{ title: '콘솔' }} />
       <Stack.Screen name="CsCal" component={CsCalScreen} options={{ title: 'CS 거리 보정' }} />
       <Stack.Screen name="LinkCheck" component={LinkCheckScreen} options={{ title: '링크 점검' }} />
+      <Stack.Screen name="AnchorCalib" component={AnchorCalibScreen} options={{ title: '앵커 보정' }} />
     </Stack.Navigator>
   );
 }

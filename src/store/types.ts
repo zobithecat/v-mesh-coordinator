@@ -298,6 +298,8 @@ export interface Settings {
   fieldMode: boolean;
   /** One beep + vibration when a chosen node's direct RSSI climbs past rssiOn (re-armed below rssiOff). */
   gwBeep: GwBeep;
+  /** Edge router (edged on the Pi, tailnet only): room positioning + anchor calibration API. */
+  edgedUrl: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -314,4 +316,5 @@ export const DEFAULT_SETTINGS: Settings = {
   sharePosition: false,
   fieldMode: false,
   gwBeep: { enabled: false, nodeId: null, farDbm: -100, nearDbm: -55 },
+  edgedUrl: 'https://02-pizeroatoffice-2.tail1112bc.ts.net',
 };

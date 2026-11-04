@@ -290,6 +290,7 @@ function FanCard({ l }: { l: LinkInfo }) {
 /** Mask node (nRF54L15: hello.kind 'air' | 'anchor'): gas (if any), Channel Sounding, mesh, clock. */
 function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
+  const nav = useNavigation<any>();
   const v = l.vehicle;
   const s = v?.status ?? null;
   const h = v?.hello ?? null;
@@ -333,6 +334,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         {h?.evac ? (
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
             <Btn label={s?.tag ? '태그 모드 끄기' : '태그 모드 켜기'} ghost small onPress={() => connections.link(l.deviceId)?.command(`TAG ${s?.tag ? 'off' : 'on'}`)} />
+            {s?.tag ? <Btn label="앵커 보정 (방 측위)" small onPress={() => nav.navigate('AnchorCalib', { tag: h?.id })} /> : null}
             {s?.evac ? <Btn label="대피 유도 해제" ghost small onPress={() => connections.link(l.deviceId)?.command('EVAC off')} /> : null}
           </View>
         ) : null}

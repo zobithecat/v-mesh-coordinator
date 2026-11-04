@@ -10,6 +10,27 @@ import { footprintsCsv } from '../../services/footprint';
 import { shareTextFile } from '../../services/exportFile';
 import { Alert, Pressable } from 'react-native';
 import { proximity, BEEP_FASTEST_MS, BEEP_SLOWEST_MS } from '../../services/proximity';
+import { TextInput } from 'react-native';
+
+/** Edge router (edged) address — the Pi on the tailnet that computes room positions. */
+function EdgedCard() {
+  const t = useTheme();
+  const nav = useNavigation<any>();
+  const url = useStore((st) => st.settings.edgedUrl);
+  const set = useStore((st) => st.setSettings);
+  const [v, setV] = React.useState(url);
+  React.useEffect(() => setV(url), [url]);
+  return (
+    <Card title="엣지 라우터 (방 측위)">
+      <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18, marginBottom: 8 }}>
+        Pi의 edged 주소. tailnet 전용이라 폰에 Tailscale이 켜져 있어야 닿습니다. 앵커 보정은 태그 모드 노드의 상태 카드, 또는 아래 버튼에서.
+      </Text>
+      <TextInput value={v} onChangeText={setV} onBlur={() => set({ edgedUrl: v.trim() })} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://…ts.net" placeholderTextColor={t.sub}
+        style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, color: t.ink, backgroundColor: t.bg, borderColor: t.line, fontFamily: t.mono }} />
+      <Btn label="앵커 보정 열기" ghost style={{ marginTop: 8 }} onPress={() => { set({ edgedUrl: v.trim() }); nav.navigate('AnchorCalib'); }} />
+    </Card>
+  );
+}
 
 function Stepper({ label, value, onChange, min, max, unit = 'dBm' }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; unit?: string }) {
   const t = useTheme();
@@ -112,6 +133,7 @@ export default function SettingsScreen() {
         <Text style={{ color: t.sub, fontSize: 12, marginTop: 8 }}>런(PDR·거리·자가회복 측정)은 실험 탭에서 시작합니다.</Text>
       </Card>
       <BeepCard />
+      <EdgedCard />
       <Card title="백그라운드 진단">
         <Text style={{ color: t.sub, fontSize: 12, lineHeight: 18, marginBottom: 8 }}>
           누르고 바로 홈으로 나가세요. 15초 뒤 ① (JS 타이머), 25초 뒤 ② (OS 예약)이 옵니다. iOS는 BLE 데이터가 올 때만 앱을 깨우므로, 장치가 조용하면 ①은 안 오는 것이 정상입니다. 그래서 연결 끊김·노드 무음 알림은 OS에 미리 예약해 두는 방식(데드맨)으로 보냅니다. 둘 다 안 오면 알림 권한 문제입니다.
