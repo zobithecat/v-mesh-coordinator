@@ -45,6 +45,12 @@ export default function AnchorCalibScreen() {
     } catch (e: any) { setErr(e?.message ?? String(e)); }
   }, [space]);
   useEffect(() => { void refresh(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened before Tailscale was on (2026-11-04: "별거 없는데"): keep trying /space every 5 s until it loads.
+  useEffect(() => {
+    if (space) return;
+    const i = setInterval(() => { void refresh(true); }, 5000);
+    return () => clearInterval(i);
+  }, [space, refresh]);
 
   // The Pi is the source of truth for the open window (active) and the auto run (auto.left_s);
   // poll while either is running, and a little after, for the last reports to land.
@@ -97,6 +103,12 @@ export default function AnchorCalibScreen() {
           ['방', space ? `${space.w ?? '?'} × ${space.h ?? '?'} m · 앵커 높이 ${space.anchorZ ?? '?'} m · 태그 높이 ${space.tagZ ?? '?'} m` : '—'],
         ]} />
         {err ? <Banner kind="alert" text={err} /> : null}
+        {!space ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
+            <Text style={{ color: t.warn, fontSize: 12, flex: 1 }}>{err ? '엣지 라우터에 닿지 않습니다. 폰에서 Tailscale을 켜면 5초 안에 자동으로 다시 읽습니다.' : '엣지 라우터에서 방 정보를 읽는 중…'}</Text>
+            <Btn label="다시 연결" small onPress={() => void refresh(true)} />
+          </View>
+        ) : null}
       </Card>
 
       <Card title={`앵커 아래에서 수집 · ${doneCount}/${stationIds.length || '?'} 완료 · 계산 가능 지점 ${usable}`}>
