@@ -1,17 +1,25 @@
 // Edge router (edged, the Pi on the tailnet) — room positioning anchor calibration API
-// (2026-11-04 전언). The phone only says "the tag is under anchor X now"; collection,
-// solving and applying the per-anchor offsets happen on the Pi, where positions are computed.
+// (2026-11-04 전언; response shape from BLE_6_lora_combo PR #12). The phone only says "the tag
+// is under anchor X now"; collection, solving and applying the per-anchor offsets happen on the
+// Pi, where positions are computed.
 //
 // Reachable only while the phone is on the tailnet (Tailscale). Every call has a short timeout
 // so a phone off the tailnet fails in seconds, not minutes.
 import { useStore } from '../store/useStore';
 
 export interface Space { anchors: Record<string, [number, number]>; w: number | null; h: number | null; anchorZ: number | null; tagZ: number | null; raw: any }
-export interface CalibAnchor { n: number; done: boolean; offsetCm: number | null; raw: any }
+/** One anchor the tag stood under: reports collected there, how many anchors those reports covered. */
+export interface Station { n: number; anchors: number; done: boolean }
+export interface CalibResult { offsetCm: Record<string, number>; samples: number | null; stationsUsed: number | null; errBeforeM: number | null; errAfterM: number | null; tag: string | null; ts: number | null }
+export interface AutoResult { biasCm: Record<string, number>; error: string | null }
 export interface Calib {
-  anchors: Record<string, CalibAnchor>;
-  errBeforeM: number | null; errAfterM: number | null; // position error before → after the solve
-  solved: boolean;
+  tag: string | null;
+  active: { tag: string; anchor: string; untilMs: number; leftS: number } | null; // a mark window open on the Pi
+  stations: Record<string, Station>;
+  offsetCm: Record<string, number>; // this tag's per-anchor correction (standing calibration)
+  biasCm: Record<string, number>; // anchor auto-calibration, common to all tags
+  result: CalibResult | null;
+  auto: { leftS: number; pairs: number; result: AutoResult | null } | null;
   raw: any;
 }
 
@@ -34,7 +42,8 @@ async function call(path: string, body?: unknown): Promise<any> {
     const text = await res.text();
     let json: any = null;
     try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}${json?.error ? ` · ${json.error}` : text ? ` · ${text.slice(0, 120)}` : ''}`);
+    // 400 carries the reason (e.g. solve with only one station): surface it as the message.
+    if (!res.ok) throw new Error(`${json?.error ?? json?.err ?? json?.reason ?? (text ? text.slice(0, 160) : '')}${json?.error || json?.err || json?.reason || text ? '' : `HTTP ${res.status}`} (${path} ${res.status})`);
     if (json && json.ok === false) throw new Error(`${path}: ${json.error ?? json.err ?? 'ok:false'}`);
     return json;
   } catch (e: any) {
@@ -44,60 +53,59 @@ async function call(path: string, body?: unknown): Promise<any> {
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-/** First present key among several spellings (the edged side is still being written). */
-const pick = (o: any, ...keys: string[]): unknown => { for (const k of keys) if (o && o[k] !== undefined) return o[k]; return undefined; };
+const numMap = (o: any): Record<string, number> => {
+  const out: Record<string, number> = {};
+  if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { const n = num(v); if (n !== null) out[k] = n; }
+  return out;
+};
+/** `until` is epoch seconds per the memo; tolerate ms. */
+const epochMs = (v: unknown): number | null => { const n = num(v); return n === null ? null : n > 1e12 ? n : n * 1000; };
 
 /** GET /space → anchors: {"P14":[0,0], …}, w, h, anchor_z, tag_z */
 export async function getSpace(): Promise<Space> {
   const j = await call('/space');
   const anchors: Record<string, [number, number]> = {};
-  const a = j?.anchors ?? {};
-  if (Array.isArray(a)) for (const x of a) { if (x?.id) anchors[String(x.id)] = [num(x.x) ?? 0, num(x.y) ?? 0]; }
-  else for (const [id, xy] of Object.entries(a)) {
+  for (const [id, xy] of Object.entries(j?.anchors ?? {})) {
     if (Array.isArray(xy)) anchors[id] = [num(xy[0]) ?? 0, num(xy[1]) ?? 0];
     else if (xy && typeof xy === 'object') anchors[id] = [num((xy as any).x) ?? 0, num((xy as any).y) ?? 0];
   }
-  return { anchors, w: num(j?.w), h: num(j?.h), anchorZ: num(pick(j, 'anchor_z', 'anchorZ')), tagZ: num(pick(j, 'tag_z', 'tagZ')), raw: j };
+  return { anchors, w: num(j?.w), h: num(j?.h), anchorZ: num(j?.anchor_z), tagZ: num(j?.tag_z), raw: j };
 }
 
 /** POST /calib/mark {"tag","anchor","dur_s"} → {"ok":true,"until":<epoch s>} */
 export async function calibMark(tag: string, anchor: string, durS: number): Promise<{ untilMs: number }> {
   const j = await call('/calib/mark', { tag, anchor, dur_s: durS });
-  const until = num(j?.until);
-  // `until` is epoch seconds per the memo; tolerate ms. Fall back to the phone clock.
-  const untilMs = until === null ? Date.now() + durS * 1000 : until > 1e12 ? until : until * 1000;
-  return { untilMs };
+  return { untilMs: epochMs(j?.until) ?? Date.now() + durS * 1000 };
 }
 
-/** GET /calib → per-anchor {n, done}, offsets, error before/after */
+function parseResult(r: any): CalibResult | null {
+  if (!r || typeof r !== 'object') return null;
+  return { offsetCm: numMap(r.offset_cm), samples: num(r.samples), stationsUsed: num(r.stations_used), errBeforeM: num(r.err_before_m), errAfterM: num(r.err_after_m), tag: r.tag ? String(r.tag) : null, ts: num(r.ts) };
+}
+
+/** GET /calib — PR #12 shape: tag, active, stations, offset_cm, bias_cm, result, auto */
 export async function getCalib(): Promise<Calib> {
   const j = await call('/calib');
-  const anchors: Record<string, CalibAnchor> = {};
-  const src = pick(j, 'anchors', 'per_anchor', 'by_anchor') ?? {};
-  const offsets = pick(j, 'offsets', 'offset_cm', 'offsets_cm') as any;
-  const put = (id: string, x: any) => {
-    anchors[id] = {
-      n: num(pick(x, 'n', 'count', 'samples')) ?? 0,
-      done: !!pick(x, 'done', 'complete'),
-      offsetCm: num(pick(x, 'offset_cm', 'offset', 'off_cm')) ?? (offsets && typeof offsets === 'object' ? num(offsets[id]) : null),
-      raw: x,
-    };
-  };
-  if (Array.isArray(src)) for (const x of src) { if (x?.id ?? x?.anchor) put(String(x.id ?? x.anchor), x); }
-  else for (const [id, x] of Object.entries(src as Record<string, any>)) put(id, x);
-  const err = pick(j, 'error', 'err', 'pos_error', 'position_error') as any;
-  const errBeforeM = num(pick(j, 'err_before_m', 'before_m', 'err_before')) ?? (err ? num(pick(err, 'before_m', 'before')) : null);
-  const errAfterM = num(pick(j, 'err_after_m', 'after_m', 'err_after')) ?? (err ? num(pick(err, 'after_m', 'after')) : null);
-  const solved = !!pick(j, 'solved', 'applied') || Object.values(anchors).some((a) => a.offsetCm !== null);
-  return { anchors, errBeforeM, errAfterM, solved, raw: j };
+  const stations: Record<string, Station> = {};
+  for (const [id, x] of Object.entries((j?.stations ?? {}) as Record<string, any>)) stations[id] = { n: num(x?.n) ?? 0, anchors: num(x?.anchors) ?? 0, done: !!x?.done };
+  const a = j?.active;
+  const active = a && a.anchor ? { tag: String(a.tag ?? ''), anchor: String(a.anchor), untilMs: epochMs(a.until) ?? Date.now() + (num(a.left_s) ?? 0) * 1000, leftS: num(a.left_s) ?? 0 } : null;
+  const au = j?.auto;
+  const auto = au && typeof au === 'object'
+    ? { leftS: num(au.left_s) ?? 0, pairs: num(au.pairs) ?? 0, result: au.result && typeof au.result === 'object' ? { biasCm: numMap(au.result.bias_cm), error: au.result.error ? String(au.result.error) : null } : null }
+    : null;
+  return { tag: j?.tag ? String(j.tag) : null, active, stations, offsetCm: numMap(j?.offset_cm), biasCm: numMap(j?.bias_cm), result: parseResult(j?.result), auto, raw: j };
 }
 
-/** POST /calib/solve → computes and stores per-anchor offsets (cm) and the error before/after */
-export async function calibSolve(): Promise<Calib> {
-  const j = await call('/calib/solve', {});
-  // The solve reply may already carry the result; re-read /calib for the canonical shape.
-  try { return await getCalib(); } catch { return { anchors: {}, errBeforeM: num(j?.err_before_m), errAfterM: num(j?.err_after_m), solved: true, raw: j }; }
+/** POST /calib/solve → per-anchor offsets (cm) and the error before/after, stored on the Pi.
+ *  Needs ≥ 2 stations that saw ≥ 3 anchors, else 400 with the reason (thrown as the message). */
+export async function calibSolve(mode?: 'auto'): Promise<Calib> {
+  await call('/calib/solve', mode ? { mode } : {});
+  return getCalib();
 }
+
+/** POST /calib/auto {"dur_s"} — anchor auto-calibration from the tag's normal rounds; then solve mode=auto. */
+export async function calibAuto(durS: number): Promise<void> { await call('/calib/auto', { dur_s: durS }); }
 
 /** POST /calib/clear → start over */
 export async function calibClear(): Promise<void> { await call('/calib/clear', {}); }

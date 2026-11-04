@@ -352,6 +352,7 @@ export class VehicleLink implements MeshLink {
         if (m.node_id) this.ev.log('sys', `노드 ID → ${m.node_id} (${m.applied === 'reboot' ? '재부팅 후 적용' : '즉시 적용'})`);
         if (m.cs_cal_cm !== undefined) this.ev.log('sys', `CS 보정 저장: ${m.cs_cal_cm} cm (${m.samples}회, 피어 ${m.peer})`);
         if (m.duty !== undefined) this.ev.log('sys', `팬 듀티 → ${m.duty}%`);
+        if (m.csmode !== undefined) { this.ev.log('sys', `CS 역할 → ${m.csmode} (즉시 적용, 재부팅 후 유지)`); if (this.hello) this.hello = { ...this.hello, csmode: m.csmode }; }
         if (m.relay !== undefined) { this.ev.log('sys', `LoRa 릴레이 ${m.relay ? '켬' : '끔'} (즉시 적용)`); if (this.hello) this.hello = { ...this.hello, relay: m.relay }; }
         if (m.ttl !== undefined) { this.ev.log('sys', `ttl 상한 → ${m.ttl} (즉시 적용)`); if (this.hello) this.hello = { ...this.hello, ttl: m.ttl }; }
         if (m.slot !== undefined || m.fwd_n !== undefined) { this.ev.log('sys', `포워드 그리드: 슬롯 ${m.slot ?? '-'} / 포워더 ${m.fwd_n ?? '?'}대`); if (this.hello) this.hello = { ...this.hello, slot: m.slot ?? null, fwd_n: m.fwd_n ?? this.hello.fwd_n }; }

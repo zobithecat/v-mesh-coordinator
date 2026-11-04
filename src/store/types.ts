@@ -42,6 +42,9 @@ export interface TDeckStatus {
   at: number;
 }
 
+/** Channel Sounding role (BLE_6_lora_combo PR #12 `CS <mode>`). */
+export type CsMode = 'off' | 'anchor' | 'dual' | 'tag';
+
 /** Vehicle pager `st` JSON, verbatim fields. */
 export interface VehicleStatus {
   parked: boolean;
@@ -92,6 +95,7 @@ export interface VehicleStatus {
   cscal?: number;
   evac?: string | null;
   tag?: boolean;
+  csmode?: CsMode; // BLE_6_lora_combo PR #12: off | anchor | dual | tag (absent = old firmware, TAG on/off only)
   relay?: boolean;
   fwd?: number; // frames forwarded since boot
   ttl?: number;
@@ -149,6 +153,7 @@ export interface VehicleHello {
   time?: boolean; // accepts the TIME verb (BLE v1.3)
   cs_cal_cm?: number; // stored CS distance calibration offset (BLE v1.3)
   evac?: boolean;
+  csmode?: CsMode; // PR #12: CS role, persisted; replaces TAG on/off when present
   relay?: boolean; // §6 relay role on (BLE v1.4); absent = firmware without RELAY/TTL
   ttl?: number; // ttl cap for frames this node originates, 1–3
   // BLE v1.5 / v1.6

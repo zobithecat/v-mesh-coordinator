@@ -306,6 +306,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const alarm = !!s?.galarm;
   const cs = v?.lastCs ?? null;
   const hasGas = !!h?.gas;
+  const csmode = s?.csmode ?? h?.csmode ?? null; // PR #12 firmware only
   return (
     <>
       {alarm ? <Banner kind="hot" text={`CO ${fmt(s?.gco, 0)} ppm — 임계값 ${h?.co_warn ?? '?'} ppm 초과. 환기하세요.`} /> : null}
@@ -331,10 +332,20 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)}${cs.raw != null ? ` (raw ${fmt(cs.raw, 2)})` : ''} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
           ...(h?.evac ? [['대피 유도 대상', s?.evac ? `${s.evac}` : '없음'] as [string, string]] : []),
         ]} />
-        {h?.evac ? (
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-            <Btn label={s?.tag ? '태그 모드 끄기' : '태그 모드 켜기'} ghost small onPress={() => connections.link(l.deviceId)?.command(`TAG ${s?.tag ? 'off' : 'on'}`)} />
-            {s?.tag ? <Btn label="앵커 보정 (방 측위)" small onPress={() => nav.navigate('AnchorCalib', { tag: h?.id })} /> : null}
+        {csmode ? (
+          <View style={{ marginTop: 10 }}>
+            <Text style={{ color: t.sub, fontSize: 12, marginBottom: 6 }}>CS 역할 (CS &lt;mode&gt;, 재부팅 후 유지) · 지금 {csmode}</Text>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              {([['off', '끔 (엣지 라우터용)'], ['anchor', '앵커 (측정당하기만)'], ['dual', '기본 (dual)'], ['tag', '태그 (방 측위)']] as [string, string][]).map(([m, label]) => (
+                <Btn key={m} label={label} small ghost={csmode !== m} onPress={() => connections.link(l.deviceId)?.command(`CS ${m}`)} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {h?.evac || csmode ? (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            {!csmode ? <Btn label={s?.tag ? '태그 모드 끄기' : '태그 모드 켜기'} ghost small onPress={() => connections.link(l.deviceId)?.command(`TAG ${s?.tag ? 'off' : 'on'}`)} /> : null}
+            {s?.tag || csmode === 'tag' ? <Btn label="앵커 보정 (방 측위)" small onPress={() => nav.navigate('AnchorCalib', { tag: h?.id })} /> : null}
             {s?.evac ? <Btn label="대피 유도 해제" ghost small onPress={() => connections.link(l.deviceId)?.command('EVAC off')} /> : null}
           </View>
         ) : null}
