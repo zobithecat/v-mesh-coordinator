@@ -16,6 +16,7 @@ import { Calib, Space, calibAuto, calibClear, calibMark, calibSolve, edgedUrl, e
 const DUR_CHOICES = [30, 60, 90, 120];
 const AUTO_CHOICES = [60, 300, 600, 1800];
 const POLL_MS = 2000;
+const AUTO_RMS_BAD_M = 0.5; // residual after the per-anchor bias above this: the model does not explain the pairs
 
 export default function AnchorCalibScreen() {
   const t = useTheme();
@@ -88,6 +89,7 @@ export default function AnchorCalibScreen() {
   const fmtM = (v: number | null) => (v === null ? '—' : `${v.toFixed(2)} m`);
   const r = calib?.result ?? null;
   const offsets = r?.offsetCm && Object.keys(r.offsetCm).length ? r.offsetCm : calib?.offsetCm ?? {};
+  const autoRes = calib?.auto?.result ?? null;
   const bias = calib?.auto?.result?.biasCm && Object.keys(calib.auto.result.biasCm).length ? calib.auto.result.biasCm : calib?.biasCm ?? {};
 
   return (
@@ -155,8 +157,8 @@ export default function AnchorCalibScreen() {
           <View style={{ marginTop: 10 }}>
             <KV rows={[
               ['위치 오차', `${fmtM(r.errBeforeM)} → ${fmtM(r.errAfterM)}`, r.errAfterM !== null && r.errBeforeM !== null ? (r.errAfterM < r.errBeforeM ? t.good : t.bad) : undefined],
-              ['표본 · 지점', `${r.samples ?? '—'}개 · ${r.stationsUsed ?? '—'}곳${r.tag ? ` · 태그 ${r.tag}` : ''}${r.ts ? ` · ${hhmm(r.ts > 1e12 ? r.ts : r.ts * 1000)}` : ''}`],
-              ...stationIds.map((a) => [`${a} 오프셋`, offsets[a] !== undefined ? `${offsets[a]} cm` : '—'] as [string, string]),
+              ['표본 · 지점', `${r.samples}개 · ${r.stationsUsed.length}곳${r.stationsUsed.length ? ` (${r.stationsUsed.join(' ')})` : ''}${r.tag ? ` · 태그 ${r.tag}` : ''}${r.ts ? ` · ${hhmm(r.ts > 1e12 ? r.ts : r.ts * 1000)}` : ''}`],
+              ...stationIds.map((a) => [`${a} 오프셋`, offsets[a] !== undefined ? `${offsets[a]} cm${r.samplesByAnchor[a] !== undefined ? ` (표본 ${r.samplesByAnchor[a]}개)` : ''}` : '—'] as [string, string]),
             ]} />
           </View>
         ) : Object.keys(offsets).length ? <KV rows={stationIds.map((a) => [`${a} 오프셋 (현재)`, offsets[a] !== undefined ? `${offsets[a]} cm` : '—'] as [string, string])} /> : null}
@@ -176,7 +178,16 @@ export default function AnchorCalibScreen() {
         </View>
         {calib?.auto && !autoRunning && calib.auto.pairs > 0 && !calib.auto.result ? <Text style={{ color: t.sub, fontSize: 12, marginTop: 8 }}>쌍 {calib.auto.pairs}개 모임 · 계산 대기</Text> : null}
         {calib?.auto?.result?.error ? <Banner kind="alert" text={`자동 보정: ${calib.auto.result.error}`} /> : null}
-        {Object.keys(bias).length ? <View style={{ marginTop: 8 }}><KV rows={Object.keys(bias).sort().map((a) => [`${a} bias`, `${bias[a]} cm`] as [string, string])} /></View> : null}
+        {autoRes ? (
+          <View style={{ marginTop: 8 }}>
+            {autoRes.rmsAfterM !== null && autoRes.rmsAfterM > AUTO_RMS_BAD_M ? <Banner kind="alert" text={`보정 후 RMS ${autoRes.rmsAfterM.toFixed(2)} m — 앵커별 bias로는 설명이 안 됩니다. 앵커 위치/높이, 안테나, 반사 경로를 의심하세요.`} /> : null}
+            <KV rows={[
+              ['쌍별 오차 RMS', `${fmtM(autoRes.rmsBeforeM)} → ${fmtM(autoRes.rmsAfterM)}`, autoRes.rmsAfterM !== null ? (autoRes.rmsAfterM > AUTO_RMS_BAD_M ? t.bad : t.good) : undefined],
+              ...Object.keys(bias).sort().map((a) => [`${a} bias`, `${bias[a]} cm`] as [string, string]),
+              ...Object.keys(autoRes.errM).sort().map((k) => [`${k} 오차`, `${fmtM(autoRes.errM[k])} → ${fmtM(autoRes.residM[k] ?? null)}`, autoRes.residM[k] !== undefined && autoRes.residM[k] > AUTO_RMS_BAD_M ? t.bad : undefined] as [string, string, string | undefined]),
+            ]} />
+          </View>
+        ) : Object.keys(bias).length ? <View style={{ marginTop: 8 }}><KV rows={Object.keys(bias).sort().map((a) => [`${a} bias`, `${bias[a]} cm`] as [string, string])} /></View> : null}
       </Card>
     </ScrollView>
   );

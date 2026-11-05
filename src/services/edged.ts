@@ -10,8 +10,18 @@ import { useStore } from '../store/useStore';
 export interface Space { anchors: Record<string, [number, number]>; w: number | null; h: number | null; anchorZ: number | null; tagZ: number | null; raw: any }
 /** One anchor the tag stood under: reports collected there, how many anchors those reports covered. */
 export interface Station { n: number; anchors: number; done: boolean }
-export interface CalibResult { offsetCm: Record<string, number>; samples: number | null; stationsUsed: number | null; errBeforeM: number | null; errAfterM: number | null; tag: string | null; ts: number | null }
-export interface AutoResult { biasCm: Record<string, number>; error: string | null }
+export interface CalibResult {
+  offsetCm: Record<string, number>;
+  samplesByAnchor: Record<string, number>; samples: number; // per-anchor counts and their sum
+  stationsUsed: string[];
+  errBeforeM: number | null; errAfterM: number | null; tag: string | null; ts: number | null;
+}
+/** Anchor auto-calibration: a per-anchor bias common to all tags, plus how well it explains the pairs. */
+export interface AutoResult {
+  biasCm: Record<string, number>; error: string | null;
+  errM: Record<string, number>; residM: Record<string, number>; // per-pair error before / residual after
+  rmsBeforeM: number | null; rmsAfterM: number | null;
+}
 export interface Calib {
   tag: string | null;
   active: { tag: string; anchor: string; untilMs: number; leftS: number } | null; // a mark window open on the Pi
@@ -80,7 +90,15 @@ export async function calibMark(tag: string, anchor: string, durS: number): Prom
 
 function parseResult(r: any): CalibResult | null {
   if (!r || typeof r !== 'object') return null;
-  return { offsetCm: numMap(r.offset_cm), samples: num(r.samples), stationsUsed: num(r.stations_used), errBeforeM: num(r.err_before_m), errAfterM: num(r.err_after_m), tag: r.tag ? String(r.tag) : null, ts: num(r.ts) };
+  // samples is a per-anchor dict ({"P14":19,…}), stations_used a list of ids (2026-11-05 정정).
+  const samplesByAnchor = typeof r.samples === 'object' && r.samples ? numMap(r.samples) : {};
+  const samples = typeof r.samples === 'number' ? r.samples : Object.values(samplesByAnchor).reduce((a, b) => a + b, 0);
+  const stationsUsed: string[] = Array.isArray(r.stations_used) ? r.stations_used.map(String) : [];
+  return { offsetCm: numMap(r.offset_cm), samplesByAnchor, samples, stationsUsed, errBeforeM: num(r.err_before_m), errAfterM: num(r.err_after_m), tag: r.tag ? String(r.tag) : null, ts: num(r.ts) };
+}
+function parseAuto(x: any): AutoResult | null {
+  if (!x || typeof x !== 'object') return null;
+  return { biasCm: numMap(x.bias_cm), error: x.error ? String(x.error) : null, errM: numMap(x.err_m), residM: numMap(x.resid_m), rmsBeforeM: num(x.rms_before_m), rmsAfterM: num(x.rms_after_m) };
 }
 
 /** GET /calib — PR #12 shape: tag, active, stations, offset_cm, bias_cm, result, auto */
@@ -92,7 +110,7 @@ export async function getCalib(): Promise<Calib> {
   const active = a && a.anchor ? { tag: String(a.tag ?? ''), anchor: String(a.anchor), untilMs: epochMs(a.until) ?? Date.now() + (num(a.left_s) ?? 0) * 1000, leftS: num(a.left_s) ?? 0 } : null;
   const au = j?.auto;
   const auto = au && typeof au === 'object'
-    ? { leftS: num(au.left_s) ?? 0, pairs: num(au.pairs) ?? 0, result: au.result && typeof au.result === 'object' ? { biasCm: numMap(au.result.bias_cm), error: au.result.error ? String(au.result.error) : null } : null }
+    ? { leftS: num(au.left_s) ?? 0, pairs: num(au.pairs) ?? 0, result: parseAuto(au.result) }
     : null;
   return { tag: j?.tag ? String(j.tag) : null, active, stations, offsetCm: numMap(j?.offset_cm), biasCm: numMap(j?.bias_cm), result: parseResult(j?.result), auto, raw: j };
 }
