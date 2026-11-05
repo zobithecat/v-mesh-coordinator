@@ -329,7 +329,7 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['상태', s?.cs ?? '—'],
           ['CS 링크', s ? (s.cslink ? `연결됨${s.cspeer ? ` · ${s.cspeer}` : ''}` : '없음') : '—'],
           ['마지막 거리 (ifft, 보정 후)', s?.csd != null ? `${fmt(s.csd, 2)} m` : '—'],
-          ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)}${cs.raw != null ? ` (raw ${fmt(cs.raw, 2)})` : ''} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
+          ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)}${cs.raw != null ? ` (raw ${fmt(cs.raw, 2)})` : ''}${cs.ifftMin != null ? ` · min ${fmt(cs.ifftMin, 2)}` : ''} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
           ...(h?.evac ? [['대피 유도 대상', s?.evac ? `${s.evac}` : '없음'] as [string, string]] : []),
         ]} />
         {csmode ? (

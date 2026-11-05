@@ -309,9 +309,10 @@ export class VehicleLink implements MeshLink {
         break;
       case 'cs':
         // one finished Channel Sounding visit (combo node): peer id + three distance estimates
-        this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, raw: m.raw ?? null, at: Date.now() };
+        // ifft_min (2026-11-05, P11 8108069+): the minimum over the visit's ifft estimates — the direct path. Missing → old firmware.
+        this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, raw: m.raw ?? null, ifftMin: typeof m.ifft_min === 'number' ? m.ifft_min : null, at: Date.now() };
         this.csVisits = [this.lastCs, ...this.csVisits].slice(0, 8);
-        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`);
+        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}${this.lastCs.ifftMin !== null ? `, min ${this.lastCs.ifftMin}` : ''}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`);
         this.setVehicle({});
         break;
       case 'mesh': {

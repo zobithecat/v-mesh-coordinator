@@ -165,7 +165,7 @@ export interface VehicleHello {
 }
 
 /** One finished Channel Sounding visit (`t:"cs"`). */
-export interface CsVisit { peer: string; ifft: number | null; ps: number | null; rtt: number | null; raw: number | null; at: number }
+export interface CsVisit { peer: string; ifft: number | null; ps: number | null; rtt: number | null; raw: number | null; ifftMin: number | null; at: number } // ifftMin: P11 8108069+, undefined → old firmware
 
 export interface LinkInfo {
   deviceId: string;
