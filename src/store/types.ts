@@ -96,6 +96,7 @@ export interface VehicleStatus {
   evac?: string | null;
   tag?: boolean;
   csmode?: CsMode; // BLE_6_lora_combo PR #12: off | anchor | dual | tag (absent = old firmware, TAG on/off only)
+  near_m?: number | null; // seeeed PR #22 NEAR: distance the proximity LED is blinking for (m), null = off or searching
   relay?: boolean;
   fwd?: number; // frames forwarded since boot
   ttl?: number;
@@ -154,6 +155,11 @@ export interface VehicleHello {
   cs_cal_cm?: number; // stored CS distance calibration offset (BLE v1.3)
   evac?: boolean;
   csmode?: CsMode; // PR #12: CS role, persisted; replaces TAG on/off when present
+  // seeeed PR #22 (xiao54-1.4, proto 1.29): proximity LED. `near` key absent = no NEAR verb in this build.
+  near?: boolean; // LED on
+  near_id?: string | null; // saved target node; null = none yet (NEAR on → err)
+  ocp?: number; // PA current-limit register (0x38 = 56 is normal)
+  ocp_fix?: number; // times the firmware had to raise it back
   relay?: boolean; // §6 relay role on (BLE v1.4); absent = firmware without RELAY/TTL
   ttl?: number; // ttl cap for frames this node originates, 1–3
   // BLE v1.5 / v1.6

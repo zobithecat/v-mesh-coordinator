@@ -354,6 +354,12 @@ export class VehicleLink implements MeshLink {
         if (m.cs_cal_cm !== undefined) this.ev.log('sys', `CS 보정 저장: ${m.cs_cal_cm} cm (${m.samples}회, 피어 ${m.peer})`);
         if (m.duty !== undefined) this.ev.log('sys', `팬 듀티 → ${m.duty}%`);
         if (m.csmode !== undefined) { this.ev.log('sys', `CS 역할 → ${m.csmode} (즉시 적용, 재부팅 후 유지)`); if (this.hello) this.hello = { ...this.hello, csmode: m.csmode }; }
+        // seeeed PR #22 NEAR: {"t":"cfg","near":true,"near_id":"P16","applied":"now"} — near_id null when no target is saved
+        if (m.near !== undefined) {
+          const nearId = m.near_id === undefined ? this.hello?.near_id ?? null : m.near_id ?? null;
+          this.ev.log('sys', `근접 LED ${m.near ? '켬' : '끔'}${nearId ? ` · 대상 ${nearId}` : ' · 대상 없음'} (재부팅 후 유지)`);
+          if (this.hello) this.hello = { ...this.hello, near: !!m.near, near_id: nearId };
+        }
         if (m.relay !== undefined) { this.ev.log('sys', `LoRa 릴레이 ${m.relay ? '켬' : '끔'} (즉시 적용)`); if (this.hello) this.hello = { ...this.hello, relay: m.relay }; }
         if (m.ttl !== undefined) { this.ev.log('sys', `ttl 상한 → ${m.ttl} (즉시 적용)`); if (this.hello) this.hello = { ...this.hello, ttl: m.ttl }; }
         if (m.slot !== undefined || m.fwd_n !== undefined) { this.ev.log('sys', `포워드 그리드: 슬롯 ${m.slot ?? '-'} / 포워더 ${m.fwd_n ?? '?'}대`); if (this.hello) this.hello = { ...this.hello, slot: m.slot ?? null, fwd_n: m.fwd_n ?? this.hello.fwd_n }; }

@@ -288,6 +288,45 @@ function FanCard({ l }: { l: LinkInfo }) {
 }
 
 /** Mask node (nRF54L15: hello.kind 'air' | 'anchor'): gas (if any), Channel Sounding, mesh, clock. */
+/**
+ * NEAR — proximity LED (seeeed PR #22, XIAO builds only; shown when hello carries the `near` key).
+ * `NEAR <id>` picks the target and turns the LED on, `NEAR on` re-enables the saved target,
+ * `NEAR off` turns it off but keeps the target. The node answers with a cfg line that updates hello.
+ */
+function NearControls({ l, h, nodes, nearIn, setNearIn }: { l: LinkInfo; h: NonNullable<LinkInfo['vehicle']>['hello']; nodes: Record<string, { id: string; online: boolean; lastSeen: number }>; nearIn: string; setNearIn: (v: string) => void }) {
+  const t = useTheme();
+  const self = h?.id ?? null;
+  const target = h?.near_id ?? null;
+  const on = !!h?.near;
+  // Nearby nodes to pick from: the discovered map, online first, this node excluded, the saved target always listed.
+  const candidates = Object.values(nodes).filter((x) => x.id !== self).sort((a, b) => (a.online === b.online ? b.lastSeen - a.lastSeen : a.online ? -1 : 1)).slice(0, 10).map((x) => x.id);
+  if (target && !candidates.includes(target)) candidates.unshift(target);
+  const send = (cmd: string) => connections.link(l.deviceId)?.command(cmd);
+  const manual = nearIn.trim().toUpperCase();
+  const manualOk = /^[A-Z][0-9A-F]{2}$/.test(manual) && manual !== self;
+  const err = l.vehicle?.lastCmdErr;
+  const nearErr = err && Date.now() - err.at < 15000 && /NEAR|proximity/i.test(err.s) ? err.s : null;
+  return (
+    <View style={{ marginTop: 10 }}>
+      <Text style={{ color: t.sub, fontSize: 12, marginBottom: 6 }}>근접 LED (NEAR) · 대상 노드까지의 CS 거리로 XIAO LED가 깜빡입니다 — 가까울수록 빨리. 재부팅 후 유지.</Text>
+      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+        {candidates.map((id) => (
+          <Btn key={id} label={id === target ? `${id} ✓` : id} small ghost={id !== target} onPress={() => send(`NEAR ${id}`)} />
+        ))}
+        {candidates.length === 0 ? <Text style={{ color: t.sub, fontSize: 12 }}>주변 노드가 아직 없습니다 — 아래에 id를 직접 넣으세요.</Text> : null}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <TextInput value={nearIn} onChangeText={setNearIn} placeholder="대상 id (예: P16)" placeholderTextColor={t.sub} autoCapitalize="characters" autoCorrect={false} maxLength={3}
+          style={{ flex: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: t.ink, backgroundColor: t.bg, borderColor: nearIn && !manualOk ? t.bad : t.line, fontFamily: t.mono }} />
+        <Btn label="대상 지정 + 켬" small disabled={!manualOk} onPress={() => { send(`NEAR ${manual}`); setNearIn(''); }} />
+        <Btn label={on ? '끄기' : '켜기'} small ghost={!on} disabled={!on && !target} onPress={() => send(on ? 'NEAR off' : 'NEAR on')} />
+      </View>
+      {!on && !target ? <Text style={{ color: t.sub, fontSize: 11, marginTop: 4 }}>대상을 먼저 고르면 바로 켜집니다 (대상 없이 켜기는 노드가 거부).</Text> : null}
+      {nearErr ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 4 }}>노드 거부: {nearErr}</Text> : null}
+    </View>
+  );
+}
+
 function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const t = useTheme();
   const nav = useNavigation<any>();
@@ -300,6 +339,8 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   useEffect(() => { if (h?.name !== undefined) setName(h.name); }, [h?.name]);
   useEffect(() => { if (h?.id) setNodeId(h.id); }, [h?.id]);
   const sharePosition = useStore((st2) => st2.settings.sharePosition);
+  const nodes = useStore((st2) => st2.nodes);
+  const [nearIn, setNearIn] = useState('');
   const drift = s ? (now - s.at) / 1000 : 0;
   const gst = s?.gst ?? '-';
   const gasState = gst[0] === 'R' ? '측정 중' : gst[0] === 'W' ? `예열 중${s?.gwarm ? ` · ${s.gwarm}초 남음` : ''}` : '센서 없음';
@@ -331,7 +372,10 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['마지막 거리 (ifft, 보정 후)', s?.csd != null ? `${fmt(s.csd, 2)} m` : '—'],
           ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)}${cs.raw != null ? ` (raw ${fmt(cs.raw, 2)})` : ''}${cs.ifftMin != null ? ` · min ${fmt(cs.ifftMin, 2)}` : ''} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
           ...(h?.evac ? [['대피 유도 대상', s?.evac ? `${s.evac}` : '없음'] as [string, string]] : []),
+          // seeeed PR #22: the XIAO user LED blinks faster the closer the target is (8 m → 2 s, 0.5 m → 120 ms)
+          ...(h?.near !== undefined ? [['근접 LED', s?.near_m != null ? `${h.near_id ?? '?'}까지 ${fmt(s.near_m, 2)} m · 깜빡임` : h.near ? `켬 · ${h.near_id ? `${h.near_id} 탐색 중 (거리 없음)` : '대상 없음'}` : `끔${h.near_id ? ` · 대상 ${h.near_id} 저장됨` : ''}`, s?.near_m != null ? t.good : undefined] as [string, string, string | undefined]] : []),
         ]} />
+        {h?.near !== undefined ? <NearControls l={l} h={h} nodes={nodes} nearIn={nearIn} setNearIn={setNearIn} /> : null}
         {csmode ? (
           <View style={{ marginTop: 10 }}>
             <Text style={{ color: t.sub, fontSize: 12, marginBottom: 6 }}>CS 역할 (CS &lt;mode&gt;, 재부팅 후 유지) · 지금 {csmode}</Text>
