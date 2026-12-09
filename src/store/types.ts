@@ -170,6 +170,10 @@ export interface VehicleHello {
   amsg?: boolean; // implements !MSG / !ACK
 }
 
+/** Track build (seeeed PR #23, hello.cs "track"): per-anchor link statistics, `t:"trk"` every 5 s. */
+export interface TrackLink { a: string; up: boolean; hz: number | null; ch: number | null; lat: number | null; latmax: number | null; ok: number; bad: number; why: number[]; setups: number | null; rssi: number | null; pw: number | null; at: number }
+/** Track build: sharing the anchors with the other tag — `t:"trk_turn"` on every state change. */
+export interface TrackTurn { st: 'wait' | 'acq' | 'hold' | 'rest' | 'near' | string; by: string | null; up: number; free: number; at: number }
 /** One finished Channel Sounding visit (`t:"cs"`). */
 export interface CsVisit { peer: string; ifft: number | null; ps: number | null; rtt: number | null; raw: number | null; ifftMin: number | null; at: number } // ifftMin: P11 8108069+, undefined → old firmware
 
@@ -183,6 +187,7 @@ export interface LinkInfo {
   vehicle?: {
     hello: VehicleHello | null; status: VehicleStatus | null; lastBeacon: string | null; beaconCount: number;
     lastCs?: CsVisit | null; csVisits?: CsVisit[]; lastCfg?: Record<string, unknown> | null;
+    trk?: Record<string, TrackLink>; trkTurn?: TrackTurn | null; // track build only
     /** The node's last `err` reply (a verb it does not know, a full queue…), for the UI to react to. */
     lastCmdErr?: { s: string; at: number } | null;
     rng?: RngTest | null; // BLE v1.5 link check in progress / last result

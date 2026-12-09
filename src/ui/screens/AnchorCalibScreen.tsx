@@ -27,7 +27,7 @@ export default function AnchorCalibScreen() {
   const links = useStore((s) => s.links);
   // The tag: passed from the status tab, else the first connected node that says it is a tag.
   const tagFromRoute: string | undefined = route.params?.tag;
-  const isTag = (l: any) => l.state === 'connected' && (l.vehicle?.status?.tag || l.vehicle?.status?.csmode === 'tag' || l.vehicle?.hello?.csmode === 'tag');
+  const isTag = (l: any) => l.state === 'connected' && (l.vehicle?.status?.tag || l.vehicle?.status?.csmode === 'tag' || l.vehicle?.hello?.csmode === 'tag' || l.vehicle?.hello?.cs === 'track'); // track build (PR #23) is a tag too
   const tagLink = Object.values(links).find((l) => l.state === 'connected' && l.vehicle?.hello?.id === tagFromRoute) ?? Object.values(links).find(isTag);
   const tag = tagFromRoute ?? tagLink?.vehicle?.hello?.id ?? null;
   const tagOn = !!tagLink && isTag(tagLink);

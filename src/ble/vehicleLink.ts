@@ -4,7 +4,7 @@ import { NUS_RX, NUS_SVC, NUS_TX } from './uuids';
 import { b64ToBytes, bytesToB64, utf8Encode, Utf8Stream } from './codec';
 import { LinkEvents, MeshLink } from './link';
 import { useStore } from '../store/useStore';
-import { CsVisit, ProfileEvent, RngTest, VehicleHello, VehicleStatus } from '../store/types';
+import { CsVisit, ProfileEvent, RngTest, VehicleHello, VehicleStatus, TrackLink, TrackTurn } from '../store/types';
 import { notify } from '../services/notifications';
 import { hopsFor } from '../protocol/envelope';
 import { utf8Truncate } from '../protocol/mesh';
@@ -35,6 +35,8 @@ export class VehicleLink implements MeshLink {
   private lastBeacon: string | null = null;
   private lastCs: CsVisit | null = null;
   private csVisits: CsVisit[] = [];
+  private trk: Record<string, TrackLink> = {}; // track build: per-anchor link stats
+  private trkTurn: TrackTurn | null = null;
   private lastCfg: Record<string, unknown> | null = null;
   private rng: RngTest | null = null;
   private lastProfile: ProfileEvent | null = null;
@@ -158,7 +160,7 @@ export class VehicleLink implements MeshLink {
     const st = useStore.getState();
     const prev = st.links[this.deviceId]?.vehicle ?? { hello: null, status: null, lastBeacon: null, beaconCount: 0 };
     st.setLink(this.deviceId, {
-      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs, csVisits: this.csVisits, lastCfg: this.lastCfg, rng: this.rng, lastProfile: this.lastProfile },
+      vehicle: { ...prev, ...p, lastBeacon: this.lastBeacon, beaconCount: this.beaconCount, lastCs: this.lastCs, csVisits: this.csVisits, lastCfg: this.lastCfg, rng: this.rng, lastProfile: this.lastProfile, trk: this.trk, trkTurn: this.trkTurn },
     });
     this.ev.statusChanged();
   }
@@ -312,9 +314,27 @@ export class VehicleLink implements MeshLink {
         // ifft_min (2026-11-05, P11 8108069+): the minimum over the visit's ifft estimates — the direct path. Missing → old firmware.
         this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, raw: m.raw ?? null, ifftMin: typeof m.ifft_min === 'number' ? m.ifft_min : null, at: Date.now() };
         this.csVisits = [this.lastCs, ...this.csVisits].slice(0, 8);
-        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}${this.lastCs.ifftMin !== null ? `, min ${this.lastCs.ifftMin}` : ''}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`);
+        // A track build (hello.cs "track") reports 1.5–2 visits a second across four anchors: keep those out of the console.
+        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}${this.lastCs.ifftMin !== null ? `, min ${this.lastCs.ifftMin}` : ''}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`, this.hello?.cs === 'track');
         this.setVehicle({});
         break;
+      case 'trk': {
+        // track build, every 5 s per anchor: {"a":"P16","up":1,"mhz":1800,"ch":70,"lat","latmax","ok","bad","why":[6],"setups","rssi","pw"} — mhz is milli-hertz
+        const a = String(m.a ?? '?');
+        const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+        this.trk = { ...this.trk, [a]: { a, up: !!m.up, hz: n(m.mhz) !== null ? (m.mhz as number) / 1000 : null, ch: n(m.ch), lat: n(m.lat), latmax: n(m.latmax), ok: n(m.ok) ?? 0, bad: n(m.bad) ?? 0, why: Array.isArray(m.why) ? m.why.map((x: unknown) => Number(x) || 0) : [], setups: n(m.setups), rssi: n(m.rssi), pw: n(m.pw), at: Date.now() } };
+        this.ev.log('json', raw, true);
+        this.setVehicle({});
+        break;
+      }
+      case 'trk_turn': {
+        // track build, on change: {"st":"wait|acq|hold|rest|near","by":"<id|->","up":n,"free":n} — anchor sharing with the other tag
+        const by = m.by && m.by !== '-' ? String(m.by) : null;
+        this.trkTurn = { st: String(m.st ?? '?'), by, up: Number(m.up) || 0, free: Number(m.free) || 0, at: Date.now() };
+        this.ev.log('sys', `트랙 상태 → ${this.trkTurn.st}${by ? ` (${by})` : ''} · 링크 ${this.trkTurn.up} · 여유 ${this.trkTurn.free}`);
+        this.setVehicle({});
+        break;
+      }
       case 'mesh': {
         // BLE mesh group chat (combo node) — rendered in the chat tab, marked as mesh
         const ageS: number = m.age ?? 0;

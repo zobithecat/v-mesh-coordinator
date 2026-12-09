@@ -348,6 +348,11 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const cs = v?.lastCs ?? null;
   const hasGas = !!h?.gas;
   const csmode = s?.csmode ?? h?.csmode ?? null; // PR #12 firmware only
+  // seeeed PR #23 track build: holds links to all anchors; EVAC/TAG are silent no-ops and CSCAL errs there.
+  const track = h?.cs === 'track';
+  const turn = v?.trkTurn ?? null;
+  const trkLinks = Object.values(v?.trk ?? {}).filter((x) => now - x.at < 30_000).sort((a, b) => a.a.localeCompare(b.a));
+  const turnLabel: Record<string, string> = { wait: '대기 (다른 태그 차례)', acq: '앵커 잡는 중', hold: '유지', rest: '쉬는 중', near: '근접 대상 앵커만' };
   return (
     <>
       {alarm ? <Banner kind="hot" text={`CO ${fmt(s?.gco, 0)} ppm — 임계값 ${h?.co_warn ?? '?'} ppm 초과. 환기하세요.`} /> : null}
@@ -373,8 +378,18 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ['마지막 방문', cs ? `${cs.peer} · ifft ${fmt(cs.ifft, 2)}${cs.raw != null ? ` (raw ${fmt(cs.raw, 2)})` : ''}${cs.ifftMin != null ? ` · min ${fmt(cs.ifftMin, 2)}` : ''} · ps ${fmt(cs.ps, 2)} · rtt ${fmt(cs.rtt, 2)} m · ${dur((now - cs.at) / 1000)} 전` : '—'],
           ...(h?.evac ? [['대피 유도 대상', s?.evac ? `${s.evac}` : '없음'] as [string, string]] : []),
           // seeeed PR #22: the XIAO user LED blinks faster the closer the target is (8 m → 2 s, 0.5 m → 120 ms)
+          ...(track ? [['트랙', turn ? `${turnLabel[turn.st] ?? turn.st}${turn.by ? ` · ${turn.by}` : ''} · ${turn.up}/${trkLinks.length || 4} 링크 · 여유 ${turn.free} · ${dur((now - turn.at) / 1000)} 전` : trkLinks.length ? `${trkLinks.filter((x) => x.up).length}/${trkLinks.length} 링크` : '통계 대기 중 (5 s)', turn && turn.st === 'hold' ? t.good : undefined] as [string, string, string | undefined]] : []),
           ...(h?.near !== undefined ? [['근접 LED', s?.near_m != null ? `${h.near_id ?? '?'}까지 ${fmt(s.near_m, 2)} m · 깜빡임` : h.near ? `켬 · ${h.near_id ? `${h.near_id} 탐색 중 (거리 없음)` : '대상 없음'}` : `끔${h.near_id ? ` · 대상 ${h.near_id} 저장됨` : ''}`, s?.near_m != null ? t.good : undefined] as [string, string, string | undefined]] : []),
         ]} />
+        {track && trkLinks.length ? (
+          <View style={{ marginTop: 8, gap: 2 }}>
+            {trkLinks.map((x) => (
+              <Text key={x.a} style={{ fontFamily: t.mono, fontSize: 11, color: x.up ? t.ink : t.sub }}>
+                {x.a} {x.up ? '●' : '○'} {x.hz !== null ? `${x.hz.toFixed(1)} Hz` : '—'} · ok {x.ok} / bad {x.bad}{x.lat !== null ? ` · lat ${x.lat}${x.latmax !== null ? `/${x.latmax}` : ''}` : ''}{x.rssi !== null ? ` · ${x.rssi} dBm` : ''}{x.ch !== null ? ` · ch ${x.ch}` : ''}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         {h?.near !== undefined ? <NearControls l={l} h={h} nodes={nodes} nearIn={nearIn} setNearIn={setNearIn} /> : null}
         {csmode ? (
           <View style={{ marginTop: 10 }}>
@@ -386,15 +401,20 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
             </View>
           </View>
         ) : null}
-        {h?.evac || csmode ? (
+        {(h?.evac || csmode) && !track ? (
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             {!csmode ? <Btn label={s?.tag ? '태그 모드 끄기' : '태그 모드 켜기'} ghost small onPress={() => connections.link(l.deviceId)?.command(`TAG ${s?.tag ? 'off' : 'on'}`)} /> : null}
             {s?.tag || csmode === 'tag' ? <Btn label="앵커 보정 (방 측위)" small onPress={() => nav.navigate('AnchorCalib', { tag: h?.id })} /> : null}
             {s?.evac ? <Btn label="대피 유도 해제" ghost small onPress={() => connections.link(l.deviceId)?.command('EVAC off')} /> : null}
           </View>
         ) : null}
+        {track ? (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <Btn label="앵커 보정 (방 측위)" small onPress={() => nav.navigate('AnchorCalib', { tag: h?.id })} />
+          </View>
+        ) : null}
       </Card>}
-      {h?.cs && h.cs !== 'none' ? <CsCalibration l={l} now={now} /> : null}
+      {h?.cs && h.cs !== 'none' && !track ? <CsCalibration l={l} now={now} /> : null}
       <Accordion title="설정 · 상세" subtitle={[
         s ? `노드 ${s.nodes}개 · RSSI ${s.rssi ?? '—'} dBm` : null,
         s?.time ? `시계 ${new Date(s.time.epoch * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : null,
