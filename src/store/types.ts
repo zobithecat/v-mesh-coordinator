@@ -172,6 +172,10 @@ export interface VehicleHello {
 
 /** Track build (seeeed PR #23, hello.cs "track"): per-anchor link statistics, `t:"trk"` every 5 s. */
 export interface TrackLink { a: string; up: boolean; hz: number | null; ch: number | null; lat: number | null; latmax: number | null; ok: number; bad: number; why: number[]; setups: number | null; rssi: number | null; pw: number | null; at: number }
+/** `why` indices (cs_track.c, same order as the serial-log abbreviations): cumulative dropped-procedure counts by reason. */
+export const TRK_WHY = ['데이터 오류', '카운터 불일치', '로컬 스텝 없음', '중단', '추정 실패', '데이터 지연 포기'] as const;
+/** The two that matter in the field: 3 abort (anchor advertising/schedule clash), 5 gave-up (weak link or anchor TX buffer). */
+export const TRK_WHY_HOT = [3, 5];
 /** Track build: sharing the anchors with the other tag — `t:"trk_turn"` on every state change. */
 export interface TrackTurn { st: 'wait' | 'acq' | 'hold' | 'rest' | 'near' | string; by: string | null; up: number; free: number; at: number }
 /** One finished Channel Sounding visit (`t:"cs"`). */

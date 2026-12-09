@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useStore, activeAlerts } from '../../store/useStore';
-import { LinkInfo } from '../../store/types';
+import { LinkInfo, TRK_WHY, TRK_WHY_HOT } from '../../store/types';
 import { Accordion, Banner, Btn, Card, Dot, Empty, KV, Pill } from '../components/Base';
 import { dur, fmt, useTheme } from '../theme';
 import { connections } from '../../ble/connection';
@@ -383,11 +383,17 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
         ]} />
         {track && trkLinks.length ? (
           <View style={{ marginTop: 8, gap: 2 }}>
-            {trkLinks.map((x) => (
-              <Text key={x.a} style={{ fontFamily: t.mono, fontSize: 11, color: x.up ? t.ink : t.sub }}>
-                {x.a} {x.up ? '●' : '○'} {x.hz !== null ? `${x.hz.toFixed(1)} Hz` : '—'} · ok {x.ok} / bad {x.bad}{x.lat !== null ? ` · lat ${x.lat}${x.latmax !== null ? `/${x.latmax}` : ''}` : ''}{x.rssi !== null ? ` · ${x.rssi} dBm` : ''}{x.ch !== null ? ` · ch ${x.ch}` : ''}
-              </Text>
-            ))}
+            {trkLinks.map((x) => {
+              // dropped-procedure reasons that are non-zero, hot ones (abort, gave-up) in red
+              const why = x.why.map((n, i) => (n > 0 ? { i, n } : null)).filter((w): w is { i: number; n: number } => !!w);
+              return (
+                <Text key={x.a} style={{ fontFamily: t.mono, fontSize: 11, color: x.up ? t.ink : t.sub }}>
+                  {x.a} {x.up ? '●' : '○'} {x.hz !== null ? `${x.hz.toFixed(1)} Hz` : '—'} · ok {x.ok} / bad {x.bad}{x.lat !== null ? ` · lat ${x.lat}${x.latmax !== null ? `/${x.latmax}` : ''} ms` : ''}{x.rssi !== null ? ` · ${x.rssi} dBm` : ''}{x.ch !== null ? ` · ch ${x.ch}` : ''}{x.pw !== null ? ` · ${x.pw} dBm TX` : ''}{x.setups !== null && x.setups > 1 ? ` · 재연결 ${x.setups - 1}` : ''}
+                  {why.length ? <Text style={{ color: t.sub }}>{'\n   '}버림: {why.map((w, k) => <Text key={w.i} style={{ color: TRK_WHY_HOT.includes(w.i) ? t.bad : t.sub }}>{k ? ' · ' : ''}{TRK_WHY[w.i] ?? `#${w.i}`} {w.n}</Text>)}</Text> : null}
+                </Text>
+              );
+            })}
+            <Text style={{ color: t.sub, fontSize: 10, marginTop: 2 }}>ok/bad는 링크가 오른 뒤 누적 · lat = 앵커 데이터 도착까지 ms (5 s 평균/최대) · ch = 양쪽 품질 HIGH였던 채널 수 (최대 ~72)</Text>
           </View>
         ) : null}
         {h?.near !== undefined ? <NearControls l={l} h={h} nodes={nodes} nearIn={nearIn} setNearIn={setNearIn} /> : null}
