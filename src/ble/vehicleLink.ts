@@ -374,6 +374,11 @@ export class VehicleLink implements MeshLink {
         if (m.cs_cal_cm !== undefined) this.ev.log('sys', `CS 보정 저장: ${m.cs_cal_cm} cm (${m.samples}회, 피어 ${m.peer})`);
         if (m.duty !== undefined) this.ev.log('sys', `팬 듀티 → ${m.duty}%`);
         if (m.csmode !== undefined) { this.ev.log('sys', `CS 역할 → ${m.csmode} (즉시 적용, 재부팅 후 유지)`); if (this.hello) this.hello = { ...this.hello, csmode: m.csmode }; }
+        // seeeed PR #29 TRACK on|off: {"t":"cfg","track":true,"applied":"now"} — NVS-saved, default on
+        if (m.track !== undefined && m.near === undefined && m.node_id === undefined) {
+          this.ev.log('sys', `고속 측위(track) ${m.track ? '켬 — 방 앵커 링크를 다시 잡습니다' : '끔 — 앵커 링크를 놓습니다 (수 초 걸릴 수 있음)'} (재부팅 후 유지)`);
+          if (this.hello) this.hello = { ...this.hello, track: !!m.track };
+        }
         // seeeed PR #22 NEAR: {"t":"cfg","near":true,"near_id":"P16","applied":"now"} — near_id null when no target is saved
         if (m.near !== undefined) {
           const nearId = m.near_id === undefined ? this.hello?.near_id ?? null : m.near_id ?? null;

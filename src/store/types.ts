@@ -158,6 +158,9 @@ export interface VehicleHello {
   // seeeed PR #22 (xiao54-1.4, proto 1.29): proximity LED. `near` key absent = no NEAR verb in this build.
   near?: boolean; // LED on
   near_id?: string | null; // saved target node; null = none yet (NEAR on → err)
+  // seeeed PR #29 (xiao54-1.6): track build positioning switch. true/false = track build on/off,
+  // null = a build without the track role, key absent = older firmware. Both → no toggle.
+  track?: boolean | null;
   ocp?: number; // PA current-limit register (0x38 = 56 is normal)
   ocp_fix?: number; // times the firmware had to raise it back
   relay?: boolean; // §6 relay role on (BLE v1.4); absent = firmware without RELAY/TTL

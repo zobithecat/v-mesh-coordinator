@@ -353,6 +353,8 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
   const turn = v?.trkTurn ?? null;
   const trkLinks = Object.values(v?.trk ?? {}).filter((x) => now - x.at < 30_000).sort((a, b) => a.a.localeCompare(b.a));
   const turnLabel: Record<string, string> = { wait: '대기 (다른 태그 차례)', acq: '앵커 잡는 중', hold: '유지', rest: '쉬는 중', near: '근접 대상 앵커만' };
+  const cmdErr = v?.lastCmdErr;
+  const trackErr = cmdErr && now - cmdErr.at < 15000 && /TRACK|track build/i.test(cmdErr.s) ? cmdErr.s : null;
   return (
     <>
       {alarm ? <Banner kind="hot" text={`CO ${fmt(s?.gco, 0)} ppm — 임계값 ${h?.co_warn ?? '?'} ppm 초과. 환기하세요.`} /> : null}
@@ -381,6 +383,16 @@ function AirCard({ l, now }: { l: LinkInfo; now: number }) {
           ...(track ? [['트랙', turn ? `${turnLabel[turn.st] ?? turn.st}${turn.by ? ` · ${turn.by}` : ''} · ${turn.up}/${trkLinks.length || 4} 링크 · 여유 ${turn.free} · ${dur((now - turn.at) / 1000)} 전` : trkLinks.length ? `${trkLinks.filter((x) => x.up).length}/${trkLinks.length} 링크` : '통계 대기 중 (5 s)', turn && turn.st === 'hold' ? t.good : undefined] as [string, string, string | undefined]] : []),
           ...(h?.near !== undefined ? [['근접 LED', s?.near_m != null ? `${h.near_id ?? '?'}까지 ${fmt(s.near_m, 2)} m · 깜빡임` : h.near ? `켬 · ${h.near_id ? `${h.near_id} 탐색 중 (거리 없음)` : '대상 없음'}` : `끔${h.near_id ? ` · 대상 ${h.near_id} 저장됨` : ''}`, s?.near_m != null ? t.good : undefined] as [string, string, string | undefined]] : []),
         ]} />
+        {track && typeof h?.track === 'boolean' ? (
+          <View style={{ marginTop: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ color: t.sub, fontSize: 12, flex: 1 }}>고속 측위 (TRACK, 재부팅 후 유지) · 지금 {h.track ? '켬' : '끔'}</Text>
+              <Btn label={h.track ? '측위 끄기' : '측위 켜기'} small ghost={h.track} onPress={() => connections.link(l.deviceId)?.command(`TRACK ${h.track ? 'off' : 'on'}`)} />
+            </View>
+            {!h.track ? <Text style={{ color: t.warn, fontSize: 11, marginTop: 4 }}>꺼짐: 방 앵커 링크를 모두 놓고 스캔을 멈춥니다. 거리(cs)와 링크(up)가 끊기고, 근접 LED가 켜져 있으면 그 대상 앵커 하나만 잡습니다.</Text> : null}
+            {trackErr ? <Text style={{ color: t.bad, fontSize: 12, marginTop: 4 }}>노드 거부: {trackErr}</Text> : null}
+          </View>
+        ) : null}
         {track && trkLinks.length ? (
           <View style={{ marginTop: 8, gap: 2 }}>
             {trkLinks.map((x) => {
