@@ -314,8 +314,10 @@ export class VehicleLink implements MeshLink {
         // ifft_min (2026-11-05, P11 8108069+): the minimum over the visit's ifft estimates — the direct path. Missing → old firmware.
         this.lastCs = { peer: m.peer ?? '?', ifft: m.ifft ?? null, ps: m.ps ?? null, rtt: m.rtt ?? null, raw: m.raw ?? null, ifftMin: typeof m.ifft_min === 'number' ? m.ifft_min : null, at: Date.now() };
         this.csVisits = [this.lastCs, ...this.csVisits].slice(0, 8);
-        // A track build (hello.cs "track") reports 1.5–2 visits a second across four anchors: keep those out of the console.
-        this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}${this.lastCs.ifftMin !== null ? `, min ${this.lastCs.ifftMin}` : ''}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`, this.hello?.cs === 'track');
+        // A track build (hello.cs "track") reports 1.5–2 visits a second across four anchors: like `st`,
+        // those do not go to the console at all (the status card shows them) unless 숨김 줄 표시 is on.
+        if (this.hello?.cs !== 'track' || useStore.getState().settings.showBeacons)
+          this.ev.log('sys', `CS ${this.lastCs.peer}: ifft ${m.ifft ?? '—'} m (raw ${m.raw ?? '—'}${this.lastCs.ifftMin !== null ? `, min ${this.lastCs.ifftMin}` : ''}) · ps ${m.ps ?? '—'} · rtt ${m.rtt ?? '—'}`, this.hello?.cs === 'track');
         this.setVehicle({});
         break;
       case 'trk': {
@@ -323,7 +325,7 @@ export class VehicleLink implements MeshLink {
         const a = String(m.a ?? '?');
         const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
         this.trk = { ...this.trk, [a]: { a, up: !!m.up, hz: n(m.mhz) !== null ? (m.mhz as number) / 1000 : null, ch: n(m.ch), lat: n(m.lat), latmax: n(m.latmax), ok: n(m.ok) ?? 0, bad: n(m.bad) ?? 0, why: Array.isArray(m.why) ? m.why.map((x: unknown) => Number(x) || 0) : [], setups: n(m.setups), rssi: n(m.rssi), pw: n(m.pw), at: Date.now() } };
-        this.ev.log('json', raw, true);
+        if (useStore.getState().settings.showBeacons) this.ev.log('json', raw, true); // 4 lines every 5 s: status card only, unless 숨김 줄 표시
         this.setVehicle({});
         break;
       }

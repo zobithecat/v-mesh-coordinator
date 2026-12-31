@@ -10,6 +10,9 @@ const MAX_SOS = 50;
 const MAX_MESSAGES = 500;
 const MAX_ALERTS = 100;
 const MAX_CONSOLE = 600;
+// Hidden lines (beacons, raw JSON) are capped on their own so a chatty node — a track build sends
+// ~2 cs lines a second — can never push the visible history out of the buffer (2026-12-31 "로그 끊겨옴").
+const MAX_HIDDEN = 150;
 export const MAX_RX_PER_RUN = 2000;
 export const FOOT_CAP_DEFAULT = 600;
 /** A replayed `msg` (pager history on reconnect) is the same event as the live one: same run/seq/via within this window. */
@@ -385,8 +388,16 @@ export const useStore = create<State>()(
         set((s) => {
           const id = s.consoleSeq + 1;
           const line: ConsoleLine = { id, at: l.at ?? Date.now(), via: l.via, cls: l.cls, text: l.text, hidden: l.hidden };
-          const console = [...s.console, line];
-          if (console.length > MAX_CONSOLE) console.splice(0, console.length - MAX_CONSOLE);
+          let console = [...s.console, line];
+          if (console.length > MAX_CONSOLE) {
+            // evict the oldest hidden lines first, then the oldest of whatever is left
+            let hidden = console.reduce((n, x) => n + (x.hidden ? 1 : 0), 0);
+            if (hidden > MAX_HIDDEN) {
+              let drop = hidden - MAX_HIDDEN;
+              console = console.filter((x) => (x.hidden && drop > 0 ? (drop--, false) : true));
+            }
+            if (console.length > MAX_CONSOLE) console.splice(0, console.length - MAX_CONSOLE);
+          }
           return { console, consoleSeq: id };
         }),
       clearConsole: () => set({ console: [] }),
